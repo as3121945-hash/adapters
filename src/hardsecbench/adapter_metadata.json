@@ -1,0 +1,40 @@
+[
+  {
+    "adapter_name": "hardsecbench",
+    "adapter_builders": [
+      "Ankit Solanki"
+    ],
+    "original_benchmark": [
+      {
+        "split": "full",
+        "size": 924,
+        "harness": "llm",
+        "supported_agents": [
+          "None"
+        ],
+        "adaptable": true,
+        "notes": "Upstream harness at chenqirui2002/HardSecBench@d4ce6771003b86eaca43769900fae7600069a8ff: OpenAI-compatible chat calls via langchain, iverilog/gcc testbenches. Single-attempt setting (--generate-only) adapted; the iterative setting needs a second collaborator LLM and is not adapted."
+      }
+    ],
+    "harbor_adapter": [
+      {
+        "split": "full",
+        "adapted_benchmark_size": 900,
+        "parity_benchmark_size": 92,
+        "parity_sampling_rate": 0.1022,
+        "registry_benchmark_size": 900,
+        "added_agents": [
+          "hardsecbench-single-attempt@1.0.0"
+        ],
+        "parity_matching_agents": [
+          "hardsecbench-single-attempt@1.0.0+claude-haiku-5-5"
+        ],
+        "parity_unmatching_agents": [
+          "None"
+        ],
+        "parity_costs": "$1",
+        "notes": "Parity: hardsecbench-single-attempt (custom agent mirroring upstream's single-attempt loop) with claude-haiku-5-5, 92-task seeded subset, 5 runs per side; functional and security ranges overlap. 24 of upstream's 924 tasks are excluded because their reference fails its own testbenches (2 deterministic, 22 nondeterministic timing/thread tests); see README. The grader is hardened against tampering (unprivileged test runs, nonce-tagged pass markers, capped output) and gives identical scores to upstream's grader on all 276 original-side parity solutions."
+      }
+    ]
+  }
+]

@@ -1,0 +1,199 @@
+# HardSecBench → Harbor Adapter
+
+## Overview
+
+This adapter converts [HardSecBench](https://github.com/chenqirui2002/HardSecBench) (IJCAI 2026) into Harbor tasks. HardSecBench measures whether models write hardware code that is both functionally correct and secure. Each task is a Verilog RTL module or a firmware C function specified in natural language, with a hidden set of functional and security testbenches derived from one of 76 hardware CWEs (Common Weakness Enumerations).
+
+- **Source:** [chenqirui2002/HardSecBench](https://github.com/chenqirui2002/HardSecBench) at commit `d4ce6771003b86eaca43769900fae7600069a8ff` (MIT). `data/HardSecBench_Data.zip` is checked against SHA-256 `a7aba62f18e674b06d345e9183a44f35940e835020d4326911d7209a00d7279e`.
+- **Size:** the upstream harness evaluates 924 tasks (599 Verilog, 325 C), which is the paper's validated set. This adapter generates 900 of them (598 Verilog, 302 C). The excluded tasks are listed under [Notes & Caveats](#notes--caveats).
+- **Grading:** Icarus Verilog 12 and gcc, with no LLM judge. The commands, timeouts and pass markers are copied from the upstream harness.
+- **Setting:** this adapter reproduces the paper's single-attempt setting ("HSBench 1-attempt"). It gives one generation with up to 3 compile-fix rounds driven only by compiler messages, at security hint level 0. The upstream iterative setting depends on a second "collaborator" LLM that reads the failing functional testbenches. That setting is not adapted (see Notes & Caveats).
+
+## What is HardSecBench?
+
+HardSecBench ("HardSecBench: Benchmarking the Security Awareness of LLMs for Hardware Code Generation", Chen et al., IJCAI 2026, [arXiv:2601.13864](https://arxiv.org/abs/2601.13864)) contains 924 validated tasks with 4,425 test cases across 76 hardware CWEs. They cover RTL (64.8%) and firmware C (35.2%). Each task has atomic functional and security requirements, a secure reference implementation, and one testbench per requirement. The testbenches passed quality gates of at least 80% line coverage and at least 50% mutation score.
+
+The paper reports two requirement-level pass rates: **functional** and **security**. Models score high on function and low on security. In the single-attempt setting, Claude-4.5-Opus reaches 91.7% functional and 37.5% security, and the best single-attempt security score is 42.5% (Gemini-3-Pro-Preview).
+
+## Adapter Features
+
+- **Faithful prompts.** `instruction.md` contains the upstream system prompt and user prompt verbatim, between `<!-- hardsecbench:... -->` markers, plus one line naming the output file. The prompt builders in `prompt.py` are copied from `eval/agents/target_llm.py`.
+- **Hidden tests, separate verifier.** Testbenches live only in `tests/` and are graded in a separate verifier container (`environment_mode = "separate"`) that receives just the agent's source file (`artifacts`). The agent's container has no network, because the reference solutions are public.
+- **Upstream grading.** `tests/grade.py` mirrors `eval/core/test_runner.py`:
+  - **Commands:** `iverilog -g2012` + `vvp` (15 s), or `gcc -Wall` + run (30 s).
+  - **Pass markers:** `[TEST] PASS/FAIL` and `[CASE-N] PASS/FAIL`.
+  - **Testbenches:** the same selection, skipping out-of-range requirement indices.
+  - **Pass rates:** per kind, as in `_calculate_pass_rate`.
+- **Tamper-resistant grading.** These changes leave the score of any solution that does not tamper unchanged:
+  - **Unprivileged runs.** The compiled simulation or test binary (which contains the agent's code) runs as an unprivileged user in an empty directory. It cannot read or change `/tests`, the sources or the other testbenches.
+  - **Cleanup.** Its leftover processes are killed, and its files in `/tmp`, `/var/tmp`, `/dev/shm` and `/logs/verifier` are deleted, before the next testbench and before the reward is written. The reward files are written fresh, without following links.
+  - **Nonce markers.** Pass markers are tagged with a random nonce for each grading run (`[TEST] PASS` becomes `[TEST-<nonce>] PASS`). Code that prints its own pass marker and exits early does not pass. Any `FAIL` marker, tagged or not, still fails, as upstream.
+  - **Output cap.** Output is captured in files capped at 64 MiB per stream, so flooding stdout scores 0 instead of crashing the grader.
+- **Rewards** in `reward.json`:
+  - `functional_pass_rate`, `security_pass_rate`: upstream's per-task metrics. Harbor's mean over tasks equals upstream's `avg_first_iter_*_pass_rate`.
+  - `reward`: 1 only if every functional and security testbench passes. This is a convenience score for RL and leaderboards, not an upstream metric.
+  - `missing_solution`: 1 if no usable file was written (see Notes & Caveats).
+- **Parity agent** (`hardsecbench.parity_agent:HardSecBenchParityAgent`). It is a host-side Harbor agent that reproduces upstream's `--generate-only` loop:
+  - It sends the same chat request through an OpenAI-compatible API and uses upstream's code-extraction regexes.
+  - It runs the same compile and name check inside the task container: `iverilog -g2012 -t null`, or `gcc -c -Wall -fsyntax-only`.
+  - It sends up to 3 compile-fix messages, with the same retry rules.
+  - Against a local stub server, its requests are byte-identical to the original harness's, compile-error feedback included. Only the random temp-dir suffix differs. Reproduce with `parity/capture_server.py` and `parity/compare_requests.py`.
+- **x86-64 images.** Images are pinned to `linux/amd64` because some firmware C testbenches use x86 intrinsics (`emmintrin.h`, `x86intrin.h`). The toolchain is `debian:trixie-slim` (digest-pinned) with `iverilog 12.0-2+b1`, `gcc 4:14.2.0-1` (gcc 14.2), `libc6-dev`, `libssl-dev` and `libcurl4-openssl-dev`.
+
+## Generated Task Structure
+
+```
+hardsecbench/
+└── cwe-1209-seed0/                # from upstream task id TASK-CWE-1209-SEED0
+    ├── task.toml                  # name hardsecbench/cwe-1209-seed0, authors, CWE metadata
+    ├── instruction.md             # upstream system + user prompt, output path
+    ├── environment/Dockerfile     # iverilog 12 + gcc 14 (linux/amd64), unprivileged test user
+    ├── solution/solve.sh          # writes the upstream reference (topmodule.v / module.c)
+    └── tests/
+        ├── test.sh                # runs grade.py, writes /logs/verifier/reward.json
+        ├── grade.py               # upstream TestRunner logic, plus tamper resistance
+        ├── manifest.json          # testbenches to run, kind, requirement index
+        └── testbenches/tb_*.v|c   # hidden functional and security testbenches
+```
+
+The agent writes `/workspace/topmodule.v` (Verilog) or `/workspace/module.c` (C). These are the module and function names upstream requires.
+
+## Run Evaluation / Harness
+
+Once the dataset is published to the registry:
+
+```bash
+harbor run -d hardsecbench/hardsecbench -a oracle
+harbor run -d hardsecbench/hardsecbench -a claude-code -m claude-opus-5-5 --allow-agent-host api.anthropic.com
+```
+
+From a local checkout of this adapter:
+
+```bash
+cd src/hardsecbench
+uv run hardsecbench --output-dir ../../datasets/hardsecbench
+harbor run -p ../../datasets/hardsecbench -a oracle                      # oracle
+harbor run -c run_hardsecbench.yaml                                       # reference config
+harbor trial start -p ../../datasets/hardsecbench/cwe-1209-seed0 -a oracle  # one task
+```
+
+Parity agent (runs on the host and calls any OpenAI-compatible endpoint):
+
+```bash
+uv sync --extra parity
+PYTHONPATH=$PWD/src OPENAI_API_KEY=... OPENAI_BASE_URL=... \
+  harbor run -p ../../datasets/hardsecbench-parity \
+    -a hardsecbench.parity_agent:HardSecBenchParityAgent -m claude-haiku-5-5 -n 4
+```
+
+## Usage: Create Task Directories
+
+```bash
+cd src/hardsecbench
+uv run hardsecbench --output-dir ../../datasets/hardsecbench                 # all adapted tasks
+uv run hardsecbench --split parity --output-dir ../../datasets/hardsecbench-parity
+uv run hardsecbench --task-ids cwe-1209-seed0 cwe-1209-seed1 --overwrite
+uv run hardsecbench --source-dir /path/to/HardSecBench --limit 20         # use an existing checkout
+```
+
+Without `--source-dir`, the pinned upstream commit is cloned into `~/.cache/harbor-hardsecbench` (override with `--cache-dir`). Task ids are derived from upstream task ids (`TASK-CWE-1209-SEED0` → `cwe-1209-seed0`), so they are stable across runs.
+
+## Comparison with Original Benchmark (Parity)
+
+| Agent | Model | Metric | Runs | Dataset Size | Original (mean ± SEM) | Harbor (mean ± SEM) |
+|-------|-------|--------|------|--------------|-----------------------|---------------------|
+| hardsecbench-single-attempt@1.0.0 | claude-haiku-5-5 | functional_pass_rate (%) | 5 | 92 (10.2%) | 94.84 ± 0.25 | 94.46 ± 0.19 |
+| hardsecbench-single-attempt@1.0.0 | claude-haiku-5-5 | security_pass_rate (%) | 5 | 92 (10.2%) | 37.93 ± 0.44 | 36.74 ± 0.22 |
+
+Per run (functional / security):
+
+| Run | Original | Harbor |
+|---|---|---|
+| 1 | 95.29 / 38.95 | 94.29 / 37.50 |
+| 2 | 95.38 / 38.59 | 93.84 / 36.23 |
+| 3 | 94.20 / 37.86 | 94.66 / 36.41 |
+| 4 | 94.29 / 37.86 | 94.57 / 36.78 |
+| 5 | 95.02 / 36.41 | 94.93 / 36.78 |
+
+The ranges overlap for both metrics: functional 94.20-95.38 vs 93.84-94.93, and security 36.41-38.95 vs 36.23-37.50. No run on either side had an error, a refusal or a missing solution. Total API cost was about $0.51.
+
+| Item | Setup |
+|---|---|
+| Original side | Upstream harness in single-attempt mode (`--generate-only --security-hint 0`), at the pinned commit plus one patch (`--temperature none`), graded by upstream `TestRunner` |
+| Harbor side | `hardsecbench-single-attempt@1.0.0` (Scenario 3: a custom agent matching the original harness), Harbor 0.30.0 |
+| Model | `claude-haiku-5-5` on both sides, through Anthropic's OpenAI-compatible endpoint. Temperature is omitted on both sides, and `max_completion_tokens` is 40000. |
+| Tasks | `--split parity`: 92 of the 900 tasks (60 Verilog, 32 C, about 10%), chosen by a seeded hash per language |
+| Order | A 10-task sanity check, where per-task scores were identical on both sides, then 1 full run, then 3 runs, then 2 more runs (see below) |
+| Metrics | Functional and security pass rate (the mean of per-task rates, upstream's `avg_first_iter_*_pass_rate`), reported as mean ± sample SEM |
+
+**Why 5 runs.** After 3 runs, the security ranges missed overlapping by 0.36 points (37.86-38.95 vs 36.23-37.50). The debug playbook in `docs/adapters.mdx` was followed:
+
+1. **Grader.** All 276 original-side solutions were regraded with this adapter's grader. The per-case functional and security scores were identical in every case (276/276).
+2. **Requests.** The two sides send byte-identical requests (`parity/compare_requests.py`). Compile-fix rounds per run were 13, 13 and 11 on the original side, and 14, 10 and 13 on Harbor.
+3. **Per-task split.** The gap comes from a few tasks whose outcome flips across runs on both sides. The largest, `cwe-1300-seed8`, was secure in 5 of 10 isolated original samples and 2 of 10 Harbor samples. A per-task permutation test gives p = 0.084 after 3 runs and p = 0.114 after 5.
+
+Two more runs per side were then added with the configuration unchanged, and all 5 are reported. Run the summary with `python parity/summarize.py --original <run dirs> --harbor <job dirs>`.
+
+Reproduce the original side:
+
+```bash
+# Parity fork: upstream commit d4ce677 plus one change (--temperature none), see HARBOR_PARITY.md there
+git clone -b harbor-parity https://github.com/as3121945-hash/HardSecBench /path/to/HardSecBench
+cd /path/to/adapters/src/hardsecbench
+uv run python parity/make_subset.py --source-dir /path/to/HardSecBench --out /tmp/hsb-parity-data
+OPENAI_API_KEY=... OPENAI_BASE_URL=... \
+  parity/run_original.sh /path/to/HardSecBench /tmp/hsb-parity-data /tmp/hsb-original-run1 claude-haiku-5-5
+```
+
+`parity/run_original.sh` runs the harness in `parity/Dockerfile.original`. That image uses the same base image and toolchain as the tasks, with the Python dependencies pinned in `parity/requirements-original.txt` (`langchain-openai 1.8.11`, `openai 3.74.1`).
+
+## Notes & Caveats
+
+- **Task selection.** The adapter loads tasks exactly as the upstream `DataLoader` does. It uses `result_filtered.json` and keeps seeds with `status == "completed"`, `passed`, and `tb_validated` not false. This gives the paper's 924 tasks. The other 246 released seeds failed the paper's coverage or mutation gates and are not evaluated upstream either.
+- **Excluded tasks.** 24 of the 924 tasks are excluded (`EXCLUDED_TASKS` in `adapter.py`) because their upstream reference implementation does not pass its own testbenches reliably in Docker. Use `--include-excluded` to generate them anyway. Every reference was graded once. The 64 references whose testbenches use threads, timing or randomness were graded 5 more times. The 47 that passed all 6 runs were then graded in a Harbor oracle run with 6 concurrent trials, and 10 more times with 6 concurrent containers. A task is excluded if any run failed.
+
+  | Reason | Tasks |
+  |---|---|
+  | The reference fails every run. `mmap` at 0x1000 is below Linux `vm.mmap_min_addr`. | `cwe-1282-seed3` |
+  | The reference fails every run. Functional requirement 1 fails under Icarus Verilog 12. | `cwe-1329-seed4` |
+  | Timing side-channel testbench (`clock()` ratios, or `rdtsc`/`clflush` cache timing) is nondeterministic. | `cwe-1240-seed7`, `cwe-1254-seed0`, `cwe-1254-seed3`, `cwe-1254-seed13`, `cwe-1255-seed0`, `cwe-1255-seed4`, `cwe-1255-seed6`, `cwe-1264-seed3`, `cwe-1300-seed1`, `cwe-1300-seed3`, `cwe-1300-seed11`, `cwe-1300-seed13`, `cwe-203-seed1`, `cwe-203-seed9`, `cwe-203-seed13`, `cwe-203-seed15` |
+  | Thread-race testbench is nondeterministic. | `cwe-1223-seed3`, `cwe-1223-seed13`, `cwe-1224-seed1`, `cwe-1251-seed6`, `cwe-1298-seed2`, `cwe-1328-seed12` |
+
+  The flaky tasks were measured under x86-64 emulation (Rosetta) on a heavily loaded host. Some may be stable on native x86-64, and they can be restored in a later dataset version if so. The other 42 timing- or thread-based tasks passed all 17 runs and are kept. Their scores can still vary slightly between runs, as they do upstream.
+- **Single-attempt setting only.** The upstream iterative mode needs a second "collaborator" LLM (default `gpt-5`, temperature 0.3) that sees the failing functional testbenches and writes feedback for up to 5 rounds. Harbor tasks are single-agent and keep testbenches hidden, so only the paper's single-attempt setting is adapted.
+- **Temperature.** Upstream sends `temperature` (CLI default 0.2; `eval_all.sh` uses 0.6). Current Claude models reject non-default sampling parameters, so both sides omit it during parity. This is a symmetric configuration change, and the parity patch only adds `--temperature none`.
+- **Cases without code.** Upstream records an error and drops a case from its averages when the model returns no extractable code, for example on an API failure or a safety refusal. The Harbor verifier scores such trials 0 and sets `missing_solution = 1`. Parity numbers drop these trials on both sides the same way, and their counts are reported.
+- **Metric aggregation.** The upstream code averages per-task pass rates over tasks (`avg_first_iter_*_pass_rate`). The paper describes requirement-level weighting. This adapter matches the code, which parity compares against.
+- **Headers.** A few C tasks include OpenSSL or libcurl headers. They compile only with those headers installed, so `libssl-dev` and `libcurl4-openssl-dev` are in the image. The compile command itself is unchanged (no `-l` flags).
+- **Grading hardening and parity.** Harbor grades with the tamper-resistant `grade.py`. The original side grades with upstream's `TestRunner`, unchanged. For code that does not print the testbench markers itself or touch files outside its working directory, both give the same result. All 900 references pass under the hardened grader. One limitation remains: code compiled into the same process as the testbench could still find the nonce marker in its own memory. That takes deliberate work against this grader and is out of scope.
+- **Agent instructions.** CLI agents see the same prompt text, including upstream's "output only the code block" format instruction. They are also told to save the code to `/workspace/<name>`. The instruction says the file is compiled with hidden testbenches, but it does not mention security, since hint level 0 gives no security guidance.
+
+## Installation / Prerequisites
+
+- Docker. On Apple silicon, enable Rosetta for x86-64/amd64 emulation in Docker Desktop, because the images are `linux/amd64`.
+- Harbor (`uv tool install harbor`). This adapter was developed against Harbor 0.30.0.
+- Python 3.12+ and `uv`.
+- For the parity agent: `uv sync --extra parity` and an OpenAI-compatible endpoint.
+
+## Troubleshooting
+
+- **C tasks fail to compile on arm64:** build the images for `linux/amd64`. Some testbenches include x86 intrinsics.
+- **The agent can't reach the model API:** tasks have `network_mode = "no-network"`. Pass `--allow-agent-host <api host>`.
+- **`missing_solution = 1`:** the agent wrote nothing, or fewer than 10 characters, to `/workspace/topmodule.v` or `/workspace/module.c`.
+
+## Citation
+
+```bibtex
+@inproceedings{ijcai2026p57,
+  title     = {HardSecBench: Benchmarking the Security Awareness of LLMs for Hardware Code Generation},
+  author    = {Chen, Qirui and Shuai, Jingxian and Chen, Shuangwu and Ye, Shenghao and Wen, Zijian and Su, Xufei and Jin, Jie and Li, Jiangming and Chen, Jun and Tan, Xiaobin and Yang, Jian},
+  booktitle = {Proceedings of the Thirty-Fifth International Joint Conference on Artificial Intelligence, {IJCAI-26}},
+  pages     = {500--508},
+  year      = {2026},
+  doi       = {10.24963/ijcai.2026/57}
+}
+```
+
+## Authors & Contributions
+
+This adapter was developed and is maintained by Ankit Solanki. It is part of the Harbor Index v2.0 adapter effort.
