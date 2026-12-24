@@ -66,7 +66,7 @@ class Seed:
     def task_id(self) -> str:
         """Registry-safe, stable id, e.g. TASK-CWE-1209-SEED0 -> cwe-1209-seed0."""
         tid = self.upstream_task_id.lower()
-        return tid[len("task-"):] if tid.startswith("task-") else tid
+        return tid.removeprefix("task-")
 
 
 def _req_index(filename: str) -> int | None:

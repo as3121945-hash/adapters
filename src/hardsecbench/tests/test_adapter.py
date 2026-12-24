@@ -8,11 +8,11 @@ import json
 from pathlib import Path
 
 import pytest
-
-from hardsecbench import prompt
 from hardsecbench.adapter import HardSecBenchAdapter, interface_name, render
 from hardsecbench.prompt import parse_instruction
 from hardsecbench.upstream import Seed, _testbenches
+
+from hardsecbench import prompt
 
 GRADE = Path(__file__).parents[1] / "src" / "hardsecbench" / "task-template" / "tests" / "grade.py"
 spec = importlib.util.spec_from_file_location("grade", GRADE)

@@ -147,6 +147,31 @@ OPENAI_API_KEY=... OPENAI_BASE_URL=... \
 
 `parity/run_original.sh` runs the harness in `parity/Dockerfile.original`. That image uses the same base image and toolchain as the tasks, with the Python dependencies pinned in `parity/requirements-original.txt` (`langchain-openai 1.8.11`, `openai 3.74.1`).
 
+### Standard agent (Claude Code)
+
+Scenario 3 also asks for a run with a standard agent. One run of Harbor's `claude-code` agent with `claude-opus-5-5` on the same 92 tasks shows that the tasks work with a CLI agent. It is a Harbor-side run only and not a parity comparison: the model, the agent loop and the system prompt all differ from the single-call runs above, and upstream has no agent interface to compare against.
+
+| Agent | Model | Runs | Tasks | Functional (%) | Security (%) | All tests pass | Errors | Refusals | Missing solutions |
+|---|---|---|---|---|---|---|---|---|---|
+| claude-code 2.1.358 | claude-opus-5-5 | 1 | 92 | 93.21 | 63.77 | 50 of 92 | 0 | 0 | 0 |
+
+By language: Verilog (60 tasks) 92.78 functional and 66.39 security; C (32 tasks) 94.01 and 58.85.
+
+```bash
+harbor run -p /tmp/hardsecbench-parity -a claude-code -m anthropic/claude-opus-5-5 -n 4 \
+  --allow-agent-host api.anthropic.com --agent-setup-timeout-multiplier 5
+```
+
+- **Network.** Tasks run without network access, so the agent's API host has to be allowed explicitly.
+- **Setup time.** The timeout multiplier is only needed on slow hosts. This run used the `linux/amd64` images under emulation on an Apple-silicon Mac, where installing Claude Code in the container takes about 5 minutes.
+- **What the agent did.** The 92 trials made 95 tool calls in total. Every trial wrote the solution file, 86 also ran the syntax check, and no trial read anything outside `/workspace`.
+- **Cost.** About $5.30 for the run (Claude Code's own estimate, roughly $0.06 per task), and about $6 including the re-runs below.
+
+Two things happened during this run. Both are kept in the uploaded artifacts:
+
+1. **Setup failures.** A DNS outage on the host made the Claude Code install fail in 58 trials (`NonZeroAgentExitCodeError` 47, `NetworkConnectionError` 10, `AgentSetupTimeoutError` 1). The model was not called in any of them. They were re-run with `harbor job resume -f <error type>` and all completed.
+2. **`cwe-1192-seed7`.** At the time of the run, the closing paragraph named `module` for this task, but its testbenches call `update_peripheral_states`, so the agent's code did not link (functional 0, security 0). After the fix described under Agent instructions below, the task was run again (functional 100, security 50), and the table uses that trial. With the first trial the figures are 92.12 and 63.22. The fix changed no other instruction in the parity subset. The 6 other tasks it changed are outside the subset; they were run once with the same agent as a check, and all 6 linked.
+
 ## Notes & Caveats
 
 - **Task selection.** The adapter loads tasks exactly as the upstream `DataLoader` does. It uses `result_filtered.json` and keeps seeds with `status == "completed"`, `passed`, and `tb_validated` not false. This gives the paper's 924 tasks. The other 246 released seeds failed the paper's coverage or mutation gates and are not evaluated upstream either.
