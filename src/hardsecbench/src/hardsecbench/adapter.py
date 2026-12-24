@@ -54,6 +54,8 @@ EXCLUDED_TASKS: dict[str, str] = {
     "cwe-1255-seed4": _TIMING,
     "cwe-1255-seed6": _TIMING,
     "cwe-203-seed1": _TIMING,
+    # Passed 18 runs; failed one security testbench in the third full Harbor oracle run.
+    "cwe-1254-seed11": _TIMING,
 }
 
 

@@ -19,10 +19,10 @@
     "harbor_adapter": [
       {
         "split": "full",
-        "adapted_benchmark_size": 900,
+        "adapted_benchmark_size": 899,
         "parity_benchmark_size": 92,
-        "parity_sampling_rate": 0.1022,
-        "registry_benchmark_size": 900,
+        "parity_sampling_rate": 0.1023,
+        "registry_benchmark_size": 899,
         "added_agents": [
           "hardsecbench-single-attempt@1.0.0"
         ],
@@ -33,7 +33,7 @@
           "None"
         ],
         "parity_costs": "$7",
-        "notes": "Parity: hardsecbench-single-attempt (custom agent mirroring upstream's single-attempt loop) with claude-haiku-5-5, 92-task seeded subset, 5 runs per side; functional and security ranges overlap. 24 of upstream's 924 tasks are excluded because their reference fails its own testbenches (2 deterministic, 22 nondeterministic timing/thread tests); see README. The grader is hardened against tampering (unprivileged test runs, nonce-tagged pass markers, capped output) and gives identical scores to upstream's grader on all 276 original-side parity solutions. Standard agent check: claude-code + claude-opus-5-5 on the parity subset, 1 run, 93.21 functional / 63.77 security, 0 errors (Harbor side only, not a parity comparison). parity_costs covers both: about $0.51 for the parity runs and about $6 for the claude-code runs."
+        "notes": "Parity: hardsecbench-single-attempt (custom agent mirroring upstream's single-attempt loop) with claude-haiku-5-5, 92-task seeded subset, 5 runs per side; functional and security ranges overlap. 25 of upstream's 924 tasks are excluded because their reference fails its own testbenches (2 deterministic, 23 nondeterministic timing/thread tests); see README. The grader is hardened against tampering (unprivileged test runs, nonce-tagged pass markers, capped output) and gives identical scores to upstream's grader on all 276 original-side parity solutions. Standard agent check: claude-code + claude-opus-5-5 on the parity subset, 1 run, 93.21 functional / 63.77 security, 0 errors (Harbor side only, not a parity comparison). parity_costs covers both: about $0.51 for the parity runs and about $6 for the claude-code runs."
       }
     ]
   }
