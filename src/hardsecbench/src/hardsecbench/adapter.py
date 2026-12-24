@@ -159,6 +159,10 @@ class HardSecBenchAdapter:
             "system_prompt": prompt.system_prompt(seed.language),
             "user_prompt": prompt.initial_prompt(seed.raw),
             "compile_command": "iverilog -g2012" if seed.language == "verilog" else "gcc -Wall",
+            # What upstream's harness checks before grading (name, then syntax-only compile).
+            "unit": "module" if seed.language == "verilog" else "function",
+            "unit_name": seed.name,
+            "syntax_check": prompt.compile_check_command(seed.language, solution_path).replace("'", ""),
             "solution": golden.rstrip("\n"),
             "delimiter": delimiter,
         }

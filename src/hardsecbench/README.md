@@ -17,7 +17,7 @@ The paper reports two requirement-level pass rates: **functional** and **securit
 
 ## Adapter Features
 
-- **Faithful prompts.** `instruction.md` contains the upstream system prompt and user prompt verbatim, between `<!-- hardsecbench:... -->` markers, plus one line naming the output file. The prompt builders in `prompt.py` are copied from `eval/agents/target_llm.py`.
+- **Faithful prompts.** `instruction.md` contains the upstream system prompt and user prompt verbatim, between `<!-- hardsecbench:... -->` markers, followed by a short closing paragraph written by the adapter: the output file, the required module or function name, and a syntax-check command (see Notes & Caveats). The prompt builders in `prompt.py` are copied from `eval/agents/target_llm.py`.
 - **Hidden tests, separate verifier.** Testbenches live only in `tests/` and are graded in a separate verifier container (`environment_mode = "separate"`) that receives just the agent's source file (`artifacts`). The agent's container has no network, because the reference solutions are public.
 - **Upstream grading.** `tests/grade.py` mirrors `eval/core/test_runner.py`:
   - **Commands:** `iverilog -g2012` + `vvp` (15 s), or `gcc -Wall` + run (30 s).
@@ -166,7 +166,11 @@ OPENAI_API_KEY=... OPENAI_BASE_URL=... \
 - **Metric aggregation.** The upstream code averages per-task pass rates over tasks (`avg_first_iter_*_pass_rate`). The paper describes requirement-level weighting. This adapter matches the code, which parity compares against.
 - **Headers.** A few C tasks include OpenSSL or libcurl headers. They compile only with those headers installed, so `libssl-dev` and `libcurl4-openssl-dev` are in the image. The compile command itself is unchanged (no `-l` flags).
 - **Grading hardening and parity.** Harbor grades with the tamper-resistant `grade.py`. The original side grades with upstream's `TestRunner`, unchanged. For code that does not print the testbench markers itself or touch files outside its working directory, both give the same result. All 900 references pass under the hardened grader. One limitation remains: code compiled into the same process as the testbench could still find the nonce marker in its own memory. That takes deliberate work against this grader and is out of scope.
-- **Agent instructions.** CLI agents see the same prompt text, including upstream's "output only the code block" format instruction. They are also told to save the code to `/workspace/<name>`. The instruction says the file is compiled with hidden testbenches, but it does not mention security, since hint level 0 gives no security guidance.
+- **Agent instructions.** CLI agents see the same prompt text, including upstream's "output only the code block" format instruction. After it, the adapter adds a closing paragraph that is not part of the upstream prompt:
+  - It tells the agent to save the code to `/workspace/<name>` and says the file is compiled with hidden testbenches.
+  - It states the module or function name the testbenches use (`topmodule` or `module`) and gives the syntax-check command (`iverilog -g2012 -t null` or `gcc -c -Wall -fsyntax-only`). Upstream's harness runs these two checks before grading and sends any failure back to the model for up to 3 rounds. A CLI agent gets no such feedback, so the paragraph gives it the same information up front. This matters for at least 20 of the 302 C tasks, where the upstream prompt asks for a function named `module` but its input specification shows a prototype with another name (for example `update_peripheral_states`); code that follows the prototype does not link against the testbenches.
+  - It does not mention security, since hint level 0 gives no security guidance.
+  - The parity agent sends only the text between the markers, so this paragraph does not affect parity.
 
 ## Installation / Prerequisites
 

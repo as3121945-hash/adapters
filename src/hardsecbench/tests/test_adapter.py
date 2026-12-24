@@ -86,6 +86,10 @@ def test_generated_task_round_trips(tmp_path):
     assert spec_["user"] == prompt.initial_prompt(RAW)
     assert spec_["solution_path"] == "/workspace/topmodule.v"
     assert spec_["name"] == "topmodule" and spec_["language"] == "verilog"
+    # The closing line (outside the verbatim prompt) names the required module and the syntax check.
+    tail = (task / "instruction.md").read_text().split("<!-- hardsecbench:end -->")[1]
+    assert "module named `topmodule`" in tail
+    assert "`iverilog -g2012 -t null /workspace/topmodule.v`" in tail
     manifest = json.loads((task / "tests" / "manifest.json").read_text())
     assert [t["filename"] for t in manifest["testbenches"]] == [
         "tb_functional_req_0_topmodule.v", "tb_security_req_0_topmodule.v"]
