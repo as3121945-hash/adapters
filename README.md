@@ -2,4 +2,5 @@
 
 Images referenced from harbor-index/adapters#147.
 
-- `oracle-900.png`: terminal output of the Harbor oracle run on all 900 tasks, rendered from the saved run log.
+- `oracle-899.png`: terminal output of the Harbor oracle run on the 899 tasks of the dataset, rendered from the saved run log.
+- `oracle-900.png`: the same for an earlier oracle run, made when the dataset had 900 tasks. One of those tasks (`cwe-1254-seed11`) was excluded later.
