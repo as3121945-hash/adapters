@@ -182,6 +182,7 @@ Two things happened during this run. Both are kept in the uploaded artifacts:
   3. Those 47 were graded in a Harbor oracle run with 6 concurrent trials, and 10 more times with 6 concurrent containers. 5 failed at least once.
   4. Two more Harbor oracle runs covered all remaining tasks. In the second, `cwe-1254-seed11` failed one security testbench (a `clock()` comparison with a 30% threshold), after passing 18 runs.
   5. The remaining 41 were then graded 20 more times with 6 concurrent containers, and all passed. `cwe-1254-seed11` also passed those 20, so it failed 1 of its 39 runs. It stays excluded under the rule.
+  6. A final Harbor oracle run on the 899 adapted tasks passed all of them.
 
   | Reason | Tasks |
   |---|---|
@@ -190,7 +191,7 @@ Two things happened during this run. Both are kept in the uploaded artifacts:
   | Timing side-channel testbench (`clock()` ratios, or `rdtsc`/`clflush` cache timing) is nondeterministic. | `cwe-1240-seed7`, `cwe-1254-seed0`, `cwe-1254-seed3`, `cwe-1254-seed11`, `cwe-1254-seed13`, `cwe-1255-seed0`, `cwe-1255-seed4`, `cwe-1255-seed6`, `cwe-1264-seed3`, `cwe-1300-seed1`, `cwe-1300-seed3`, `cwe-1300-seed11`, `cwe-1300-seed13`, `cwe-203-seed1`, `cwe-203-seed9`, `cwe-203-seed13`, `cwe-203-seed15` |
   | Thread-race testbench is nondeterministic. | `cwe-1223-seed3`, `cwe-1223-seed13`, `cwe-1224-seed1`, `cwe-1251-seed6`, `cwe-1298-seed2`, `cwe-1328-seed12` |
 
-  The flaky tasks were measured under x86-64 emulation (Rosetta) on a heavily loaded host. Some may be stable on native x86-64, and they can be restored in a later dataset version if so. The other 41 timing- or thread-based tasks passed all 39 runs and are kept. Their testbenches still measure time or race threads, so a reference can fail on rare runs, and scores can vary slightly between runs, as they do upstream.
+  The flaky tasks were measured under x86-64 emulation (Rosetta) on a heavily loaded host. Some may be stable on native x86-64, and they can be restored in a later dataset version if so. The other 41 timing- or thread-based tasks passed all 40 runs and are kept. Their testbenches still measure time or race threads, so a reference can fail on rare runs, and scores can vary slightly between runs, as they do upstream.
 - **Single-attempt setting only.** The upstream iterative mode needs a second "collaborator" LLM (default `gpt-5`, temperature 0.3) that sees the failing functional testbenches and writes feedback for up to 5 rounds. Harbor tasks are single-agent and keep testbenches hidden, so only the paper's single-attempt setting is adapted.
 - **Temperature.** Upstream sends `temperature` (CLI default 0.2; `eval_all.sh` uses 0.6). Current Claude models reject non-default sampling parameters, so both sides omit it during parity. This is a symmetric configuration change, and the parity patch only adds `--temperature none`.
 - **Cases without code.** Upstream records an error and drops a case from its averages when the model returns no extractable code, for example on an API failure or a safety refusal. The Harbor verifier scores such trials 0 and sets `missing_solution = 1`. Parity numbers drop these trials on both sides the same way, and their counts are reported.
