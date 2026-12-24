@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from hardsecbench import prompt
-from hardsecbench.adapter import HardSecBenchAdapter, render
+from hardsecbench.adapter import HardSecBenchAdapter, interface_name, render
 from hardsecbench.prompt import parse_instruction
 from hardsecbench.upstream import Seed, _testbenches
 
@@ -40,7 +40,7 @@ def make_seed(tmp_path: Path) -> Seed:
     d.mkdir(parents=True)
     (d / "topmodule.v").write_text("module topmodule(input clk, output q);\nendmodule\n")
     for f in list(RAW["functional_test_files"]) + list(RAW["security_test_files"]):
-        (d / f).write_text("// tb\n")
+        (d / f).write_text("module tb;\n  topmodule dut(.clk(clk), .q(q));\nendmodule\n")
     seed = Seed(cwe_id="CWE-1209", cwe_name='Reserved "Bits"', raw=RAW, seed_dir=d)
     seed.testbenches = _testbenches(RAW, d)
     return seed
@@ -98,6 +98,44 @@ def test_generated_task_round_trips(tmp_path):
 
 
 N = "0123456789ABCDEF"
+
+
+def test_name_follows_the_testbenches(tmp_path):
+    """Upstream says "module", but some C testbenches call the name in the prototype."""
+    raw = dict(RAW, language="c", module_or_function_name="module", golden_file="module.c",
+               functional_test_files={"tb_functional_req_0_module.c": ""},
+               security_test_files={"tb_security_req_0_module.c": ""})
+    d = tmp_path / "cwe-1192" / raw["seed_uuid"]
+    d.mkdir(parents=True)
+    (d / "module.c").write_text(
+        "static int helper(int x) { return x; }\n"
+        "int update_states(int *p, int n) {\n  if (n) { return helper(n); }\n  return 0;\n}\n"
+    )
+    for f in ("tb_functional_req_0_module.c", "tb_security_req_0_module.c"):
+        (d / f).write_text('int main(void) { /* module( */ puts("module("); return update_states(0, 0); }\n')
+    seed = Seed(cwe_id="CWE-1192", cwe_name="x", raw=raw, seed_dir=d)
+    seed.testbenches = _testbenches(raw, d)
+    golden = (d / "module.c").read_text()
+    assert interface_name(seed, golden) == "update_states"
+    out = tmp_path / "out"
+    out.mkdir()
+    assert HardSecBenchAdapter(output_dir=out).generate_task(seed)
+    text = (out / seed.task_id / "instruction.md").read_text()
+    assert "function named `update_states`" in text
+    assert "must not define a function named `module`, even though the Function Name section asks" in text
+    # The parity agent still checks upstream's name, which comes from the verbatim prompt.
+    assert parse_instruction(text)["name"] == "module"
+
+    # When the testbenches call upstream's name, that name is kept.
+    (d / "module.c").write_text("int module(int *p, int n) {\n  return 0;\n}\n")
+    for f in ("tb_functional_req_0_module.c", "tb_security_req_0_module.c"):
+        (d / f).write_text("int main(void) { return module(0, 0); }\n")
+    assert interface_name(seed, (d / "module.c").read_text()) == "module"
+
+    # No usable name is an error, not a guess.
+    (d / "module.c").write_text("int other(void) {\n  return 0;\n}\n")
+    with pytest.raises(ValueError, match="cannot tell which name"):
+        interface_name(seed, (d / "module.c").read_text())
 
 
 @pytest.mark.parametrize("out,lang,expected", [

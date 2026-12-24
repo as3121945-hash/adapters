@@ -67,6 +67,56 @@ def render(template: str, values: dict[str, str]) -> str:
     return re.sub(r"\{([a-z_]+)\}", sub, template)
 
 
+_C_KEYWORDS = {"if", "for", "while", "switch", "return", "sizeof", "do", "else"}
+_C_FUNCTION = re.compile(
+    r"^[ \t]*((?:[A-Za-z_]\w*[\s*]+)+?)\**\s*([A-Za-z_]\w*)\s*\([^;{}]*\)\s*\{", re.MULTILINE
+)
+
+
+def _code_only(text: str) -> str:
+    """Drop comments and string literals, so that names are matched in code only."""
+    text = re.sub(r"/\*.*?\*/", " ", text, flags=re.DOTALL)
+    text = re.sub(r"//[^\n]*", " ", text)
+    return re.sub(r'"(?:\\.|[^"\\\n])*"', '""', text)
+
+
+def interface_name(seed: Seed, golden: str) -> str:
+    """Name of the module or function that the hidden testbenches use.
+
+    Upstream asks for ``seed.name`` and its harness checks that the code defines it. In a
+    few C tasks the reference implementation and the testbenches use the name from the
+    prototype in the specification instead, so the name is read from those two sources.
+    """
+    golden = _code_only(golden)
+    if seed.language == "verilog":
+        defined = re.findall(r"\bmodule\s+(\w+)", golden)
+        pattern = r"\b{}\b"
+    else:
+        defined = [
+            name
+            for prefix, name in _C_FUNCTION.findall(golden)
+            if name not in _C_KEYWORDS and "static" not in prefix.split()
+        ]
+        pattern = r"\b{}\s*\("
+    testbenches = [
+        _code_only((seed.seed_dir / tb.filename).read_text(encoding="utf-8", errors="replace"))
+        for tb in seed.testbenches
+    ]
+    used = [
+        name
+        for name in dict.fromkeys(defined)
+        if any(re.search(pattern.format(re.escape(name)), tb) for tb in testbenches)
+    ]
+    if seed.name in used:
+        return seed.name
+    if len(used) != 1:
+        raise ValueError(
+            f"{seed.task_id}: cannot tell which name the testbenches use "
+            f"(reference defines {defined}, testbenches use {used})"
+        )
+    return used[0]
+
+
 def parity_task_ids(seeds: list[Seed]) -> set[str]:
     chosen: set[str] = set()
     for language, count in PARITY_COUNTS.items():
@@ -141,6 +191,8 @@ class HardSecBenchAdapter:
         delimiter = "__HARDSECBENCH_ORACLE_EOF__"
         if delimiter in golden:
             raise ValueError(f"{seed.task_id}: reference contains the heredoc delimiter")
+        unit = "module" if seed.language == "verilog" else "function"
+        unit_name = interface_name(seed, golden)
         n_func = sum(tb.kind == "functional" for tb in seed.testbenches)
         n_sec = sum(tb.kind == "security" for tb in seed.testbenches)
         values = {
@@ -159,9 +211,15 @@ class HardSecBenchAdapter:
             "system_prompt": prompt.system_prompt(seed.language),
             "user_prompt": prompt.initial_prompt(seed.raw),
             "compile_command": "iverilog -g2012" if seed.language == "verilog" else "gcc -Wall",
-            # What upstream's harness checks before grading (name, then syntax-only compile).
-            "unit": "module" if seed.language == "verilog" else "function",
-            "unit_name": seed.name,
+            # The name the testbenches link against, and upstream's syntax-only compile check.
+            "unit": unit,
+            "unit_name": unit_name,
+            "name_note": (
+                "even if the input specification shows a different one"
+                if unit_name == seed.name
+                else f"and the file must not define a {unit} named `{seed.name}`, "
+                f"even though the {unit.capitalize()} Name section asks for that name"
+            ),
             "syntax_check": prompt.compile_check_command(seed.language, solution_path).replace("'", ""),
             "solution": golden.rstrip("\n"),
             "delimiter": delimiter,
