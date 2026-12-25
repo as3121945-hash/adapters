@@ -1,0 +1,53 @@
+name: hardsecbench references on native x86-64
+on:
+  push:
+    branches: [hardsecbench-x86-check]
+permissions:
+  contents: read
+jobs:
+  references:
+    name: ${{ matrix.set }} tasks, ${{ matrix.containers }} container(s)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {set: excluded, containers: 1}
+          - {set: excluded, containers: 4}
+          - {set: excluded, containers: 6}
+          - {set: kept, containers: 4}
+          - {set: kept, containers: 6}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Host
+        run: |
+          uname -a; nproc; free -g | head -2; lscpu | grep -E 'Model name|Architecture'
+          docker version --format 'docker {{.Server.Version}}'; python3 --version
+      - name: Upstream benchmark at the pinned commit
+        run: |
+          git clone -q https://github.com/chenqirui2002/HardSecBench.git /tmp/upstream
+          git -C /tmp/upstream checkout -q d4ce6771003b86eaca43769900fae7600069a8ff
+      - name: Generate the tasks
+        working-directory: src/hardsecbench
+        run: |
+          PYTHONPATH=src python3 -m hardsecbench.main --source-dir /tmp/upstream --cache-dir /tmp/cache \
+            --include-excluded --task-ids $(tr '\n' ' ' < ../../ci-x86/${{ matrix.set }}.txt) --output-dir /tmp/ds
+          ls /tmp/ds | wc -l
+      - name: Build the task image
+        run: |
+          docker build -t hardsecbench-env:ci src/hardsecbench/src/hardsecbench/task-template/environment
+          docker run --rm hardsecbench-env:ci sh -c 'iverilog -V | head -1; gcc --version | head -1; uname -m'
+      - name: Grade the references
+        run: bash ci-x86/run_matrix.sh ci-x86/${{ matrix.set }}.txt ${{ matrix.containers }} 20
+      - name: Names the prompt does not give
+        if: matrix.containers == 1
+        run: |
+          docker run --rm --network none -w / -v /tmp/ds:/ds:ro -v "$PWD/src/hardsecbench/checks":/checks:ro -v /tmp/out:/out \
+            hardsecbench-env:ci python3 /checks/find_hidden_names.py /ds /out/hidden_names.json
+          python3 -c "import json;d=json.load(open('/tmp/out/hidden_names.json'));print(json.dumps(d, indent=1)[:3000])"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-${{ matrix.set }}-${{ matrix.containers }}
+          path: /tmp/out
