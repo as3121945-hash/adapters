@@ -117,6 +117,8 @@ Per run (functional / security):
 
 The ranges overlap for both metrics: functional 94.20-95.38 vs 93.84-94.93, and security 36.41-38.95 vs 36.23-37.50. No run on either side had an error, a refusal or a missing solution. Total API cost was about $0.51.
 
+The run outputs of both sides, the standard-agent run, and the oracle and NOP jobs are in a public Hugging Face dataset, pinned to revision `823ffe9`: https://huggingface.co/datasets/Ankitt-02/hardsecbench-parity-experiments/tree/823ffe92bf27ad6feca5c5e102003f0eac16435b/adapters/hardsecbench. `SHA256SUMS` in that folder lists the sha256 of every other file. The shared `harborframework/parity-experiments` dataset is over the Hub's limit of 1,000,000 files and rejects new uploads ([harbor-framework/adapters#129](https://github.com/harbor-framework/adapters/issues/129)), so its entry for this adapter, https://huggingface.co/datasets/harborframework/parity-experiments/discussions/405, links to that revision and adds no files.
+
 | Item | Setup |
 |---|---|
 | Original side | Upstream harness in single-attempt mode (`--generate-only --security-hint 0`), at the pinned commit plus one patch (`--temperature none`), graded by upstream `TestRunner` |
