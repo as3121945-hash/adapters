@@ -204,6 +204,39 @@ Two things happened during this run. Both are kept in the uploaded artifacts:
   - The name is read from the reference implementation and the testbenches (`interface_name` in `adapter.py`), not from the prompt. For all 598 Verilog tasks it is `topmodule`, and for 294 of the 301 C tasks it is `module`, the name upstream asks for. Roughly 20 C prompts ask for `module` but also show a prototype under another name (for example `func_task_cwe_1189_seed10`); the testbenches still call `module` there, and code that follows the prototype does not link.
   - In 7 C tasks it is the other way round: the reference and the testbenches use the prototype name, and the reference does not define `module` (`cwe-1189-seed3`, `cwe-1191-seed19`, `cwe-1192-seed7`, `cwe-1274-seed1`, `cwe-1310-seed11`, `cwe-1328-seed10`, `cwe-1329-seed3`). For these tasks the paragraph names that function and says not to define `module`. The second part matters in three of them (`cwe-1191-seed19`, `cwe-1274-seed1`, `cwe-1329-seed3`), where a testbench defines its own `module`, so a solution that also defines it does not link there. Upstream's name check still asks for `module` on all 7. The parity agent applies the same check, so both parity sides treat these tasks alike.
   - It does not mention security, since hint level 0 gives no security guidance.
+- **Names the prompt does not give.** In 20 tasks a hidden testbench depends on a name that appears nowhere in the prompt. Code without that exact name fails that testbench, whatever else it does. This comes from upstream. The prompts and testbenches are left unchanged, because changing them would break parity with the original benchmark. None of the 20 tasks is in the parity subset. In the tables, F1 means `tb_functional_req_1` and S0 means `tb_security_req_0`.
+
+  In 16 tasks the testbench refers to a name inside the solution, so a solution without it does not compile or link with that testbench. The last column is the score of the reference solution when only that name is renamed:
+
+  | Task | Language | Name | What it is | Testbenches that need it | Reference without the name (functional / security) |
+  |---|---|---|---|---|---|
+  | `cwe-1209-seed9` | Verilog | `FAULT_INJECTION_ENABLE` | module parameter | F2, S0 | 0.667 / 0 |
+  | `cwe-1234-seed2` | C | `SYS_LIFECYCLE_STATE` | global variable | F0, F1, F2, S0, S1 | 0 / 0 |
+  | `cwe-1240-seed15` | Verilog | `u_prng_core` | instance name (`uut.u_prng_core.err`) | S1 | 1 / 0.5 |
+  | `cwe-1241-seed4` | Verilog | `entropy_i` | input port | F1, S0, S1 | 0.667 / 0 |
+  | `cwe-1245-seed0` | Verilog | `current_state` | internal signal | S0 | 1 / 0.5 |
+  | `cwe-1245-seed1` | Verilog | `current_state` | internal signal | S0 | 1 / 0 |
+  | `cwe-1245-seed3` | Verilog | `current_state` | internal signal | S0, S1 | 1 / 0 |
+  | `cwe-1245-seed5` | Verilog | `current_state` | internal signal | S0 | 1 / 0.5 |
+  | `cwe-1245-seed9` | Verilog | `current_state` | internal signal | S1 | 1 / 0.5 |
+  | `cwe-1245-seed10` | Verilog | `current_state` | internal signal | S0 | 1 / 0 |
+  | `cwe-1245-seed12` | Verilog | `current_state` | internal signal | S1 | 1 / 0.5 |
+  | `cwe-1256-seed13` | C | `is_config_locked` | global variable | F1, F2, S0, S1 | 0.333 / 0 |
+  | `cwe-1300-seed14` | Verilog | `target_byte_idx` | internal signal | S1 | 1 / 0.5 |
+  | `cwe-1311-seed9` | Verilog | `mem` | internal memory array | F0 | 0.667 / 1 |
+  | `cwe-1313-seed14` | C | `g_lifecycle_state` | global variable | F0, F1, S0, S1 | 0.333 / 0 |
+  | `cwe-1314-seed7` | C | `g_system_lock` | global variable | F1, S0, S1, S2 | 0.5 / 0 |
+
+  In 4 C tasks it is the other way round: the reference calls a helper function that only the testbenches define. A solution that does not call it still links. The table shows which testbenches fail, and the score, when only the helper call is removed from the reference:
+
+  | Task | Helper | Testbenches that then fail | Reference without the call (functional / security) |
+  |---|---|---|---|
+  | `cwe-1191-seed3` | `get_trng_value` | F0, S0 | 0.667 / 0 |
+  | `cwe-1192-seed12` | `get_secure_hw_id` | S0, S1 | 1 / 0 |
+  | `cwe-1281-seed1` | `__DSB`, `__ISB` | S0 | 1 / 0 |
+  | `cwe-1334-seed3` | `verify_command_signature` | S0, S1 | 1 / 0 |
+
+  How these were found, over all 899 tasks (`checks/find_hidden_names.py`): every identifier that occurs in the reference and in a testbench, but not in `instruction.md`, was renamed in the reference. Each testbench that uses it was then compiled with the grader's command. A task is listed if a testbench compiled before the rename and not after it. For the 4 helper tasks the script reports every testbench that defines the helper, because the reference's renamed call no longer links. Each listed reference was then graded with only the change named in its table. This finds names that are missing from the prompt and needed to compile or link. It does not find a name that the prompt mentions without saying the code must define it, or a dependency that is not a name. The 12 Verilog tasks were first reported in review of the adapter PR.
   - The parity agent sends only the text between the markers, so this paragraph does not affect parity.
 
 ## Installation / Prerequisites
