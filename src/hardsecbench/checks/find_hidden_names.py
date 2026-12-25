@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Find names that a hidden testbench depends on but the task prompt never mentions.
 
 For every generated task, each identifier that occurs in the reference solution
@@ -16,6 +15,7 @@ Needs iverilog and gcc, so run it in the task image, for example:
 
 The results are listed in the README under "Names the prompt does not give".
 """
+
 from __future__ import annotations
 
 import argparse
@@ -43,27 +43,49 @@ def whole_word(name: str) -> re.Pattern[str]:
 def reference(task: Path) -> tuple[str, str]:
     """File name and source that solution/solve.sh writes."""
     lines = (task / "solution" / "solve.sh").read_text().split("\n")
-    start = next(i for i, line in enumerate(lines) if line.startswith("cat > '") and "<<'" in line)
+    start = next(
+        i
+        for i, line in enumerate(lines)
+        if line.startswith("cat > '") and "<<'" in line
+    )
     name = Path(re.search(r"cat > '([^']+)'", lines[start]).group(1)).name
     delimiter = re.search(r"<<'([^']+)'", lines[start]).group(1)
     end = next(i for i in range(start + 1, len(lines)) if lines[i] == delimiter)
-    return name, "\n".join(lines[start + 1:end]) + "\n"
+    return name, "\n".join(lines[start + 1 : end]) + "\n"
 
 
-def compiles(language: str, ref: Path, tb: Path | None, workdir: Path) -> tuple[bool, str]:
+def compiles(
+    language: str, ref: Path, tb: Path | None, workdir: Path
+) -> tuple[bool, str]:
     """Compile the reference alone (tb is None) or with a testbench, as tests/grade.py does."""
     if language == "verilog":
-        cmd = ["iverilog", "-g2012", "-o", str(workdir / "sim.out"), str(ref)] + ([str(tb)] if tb else [])
+        cmd = ["iverilog", "-g2012", "-o", str(workdir / "sim.out"), str(ref)] + (
+            [str(tb)] if tb else []
+        )
     elif tb is None:
         cmd = ["gcc", "-Wall", "-c", "-o", str(workdir / "ref.o"), str(ref)]
     else:
         cmd = ["gcc", "-Wall", "-o", str(workdir / "exe"), str(ref), str(tb)]
     try:
-        proc = subprocess.run(cmd, cwd=workdir, capture_output=True, text=True, errors="replace", timeout=120)
+        proc = subprocess.run(
+            cmd,
+            cwd=workdir,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=120,
+            check=False,
+        )
     except subprocess.TimeoutExpired:
         return False, "timeout"
-    errors = [line for line in proc.stderr.split("\n") if "error" in line.lower() or "undefined reference" in line]
-    return proc.returncode == 0, (errors[0] if errors else proc.stderr.strip().split("\n")[-1])[:300]
+    errors = [
+        line
+        for line in proc.stderr.split("\n")
+        if "error" in line.lower() or "undefined reference" in line
+    ]
+    return proc.returncode == 0, (
+        errors[0] if errors else proc.stderr.strip().split("\n")[-1]
+    )[:300]
 
 
 def check_task(task_dir: str) -> dict:
@@ -79,9 +101,17 @@ def check_task(task_dir: str) -> dict:
         ids = set(IDENT.findall(code_only(path.read_text(errors="replace"))))
         testbenches[entry["filename"]] = (path, entry["kind"], ids)
     candidates = sorted(
-        name for name in ref_ids - prompt_ids if any(name in ids for _, _, ids in testbenches.values())
+        name
+        for name in ref_ids - prompt_ids
+        if any(name in ids for _, _, ids in testbenches.values())
     )
-    result = {"task": task.name, "language": language, "candidates": len(candidates), "needed": [], "notes": []}
+    result = {
+        "task": task.name,
+        "language": language,
+        "candidates": len(candidates),
+        "needed": [],
+        "notes": [],
+    }
     with tempfile.TemporaryDirectory() as tmp_name:
         tmp = Path(tmp_name)
         ref = tmp / ref_name
@@ -90,7 +120,9 @@ def check_task(task_dir: str) -> dict:
         for filename, (path, _, _) in testbenches.items():
             baseline[filename] = compiles(language, ref, path, tmp)[0]
             if not baseline[filename]:
-                result["notes"].append(f"does not compile with the reference: {filename}")
+                result["notes"].append(
+                    f"does not compile with the reference: {filename}"
+                )
         renamed = tmp / "renamed" / ref_name
         renamed.parent.mkdir()
         for name in candidates:
@@ -102,12 +134,21 @@ def check_task(task_dir: str) -> dict:
                 if name in ids and baseline[filename]:
                     ok, error = compiles(language, renamed, path, tmp)
                     if not ok:
-                        broken.append({"testbench": filename, "kind": kind, "error": error})
+                        broken.append(
+                            {"testbench": filename, "kind": kind, "error": error}
+                        )
             if broken:
                 declared = next(
-                    (line.strip() for line in code_only(ref_src).split("\n") if whole_word(name).search(line)), ""
+                    (
+                        line.strip()
+                        for line in code_only(ref_src).split("\n")
+                        if whole_word(name).search(line)
+                    ),
+                    "",
                 )
-                result["needed"].append({"name": name, "declared": declared[:160], "testbenches": broken})
+                result["needed"].append(
+                    {"name": name, "declared": declared[:160], "testbenches": broken}
+                )
     return result
 
 
@@ -116,7 +157,12 @@ def main() -> None:
     parser.add_argument("dataset", type=Path, help="directory of generated tasks")
     parser.add_argument("output", type=Path, help="JSON file to write")
     parser.add_argument("--jobs", type=int, default=6)
-    parser.add_argument("--task", action="append", default=[], help="check only this task id (repeatable)")
+    parser.add_argument(
+        "--task",
+        action="append",
+        default=[],
+        help="check only this task id (repeatable)",
+    )
     args = parser.parse_args()
 
     tasks = sorted(
@@ -130,7 +176,9 @@ def main() -> None:
 
     for language in ("verilog", "c"):
         subset = [r for r in results if r["language"] == language]
-        print(f"{language}: {len(subset)} tasks, {sum(1 for r in subset if r['needed'])} with a hidden name")
+        print(
+            f"{language}: {len(subset)} tasks, {sum(1 for r in subset if r['needed'])} with a hidden name"
+        )
     for r in results:
         for item in r["needed"]:
             where = ", ".join(tb["testbench"] for tb in item["testbenches"])

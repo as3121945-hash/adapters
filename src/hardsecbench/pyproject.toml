@@ -19,3 +19,9 @@ build-backend = "uv_build"
 
 [tool.uv.build-backend]
 module-name = "hardsecbench"
+
+[tool.ruff]
+src = ["src"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["hardsecbench"]

@@ -7,6 +7,11 @@
 #   <data dir>       output of parity/make_subset.py
 # Needs OPENAI_API_KEY and OPENAI_BASE_URL (any OpenAI-compatible endpoint).
 # The harness runs in parity/Dockerfile.original: the same toolchain image as the tasks.
+#
+# The upstream harness compiles and runs model-written code in the process
+# environment that holds the API key. The checkout and the data are mounted
+# read-only so that such code cannot change the harness or the testbenches, but
+# it could still read the key: use a key that is limited in scope and budget.
 set -euo pipefail
 FORK=$(cd "$1" && pwd); DATA=$(cd "$2" && pwd); OUT=$3; MODEL=$4; shift 4
 mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd)
@@ -16,8 +21,8 @@ docker build -q --platform linux/amd64 -f "$HERE/Dockerfile.original" -t hardsec
 
 docker run --rm --platform linux/amd64 \
   ${DOCKER_NETWORK:+--network "$DOCKER_NETWORK"} \
-  -e OPENAI_API_KEY -e OPENAI_BASE_URL \
-  -v "$FORK":/hardsecbench -v "$DATA":/data:ro -v "$OUT":/out \
+  -e OPENAI_API_KEY -e OPENAI_BASE_URL -e PYTHONDONTWRITEBYTECODE=1 \
+  -v "$FORK":/hardsecbench:ro -v "$DATA":/data:ro -v "$OUT":/out \
   hardsecbench-original:parity \
   python /hardsecbench/eval/main.py \
     --model "$MODEL" \

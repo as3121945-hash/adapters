@@ -5,6 +5,15 @@ from pathlib import Path
 
 from hardsecbench.adapter import HardSecBenchAdapter
 
+logger = logging.getLogger(__name__)
+
+
+def non_negative_int(value: str) -> int:
+    number = int(value)
+    if number < 0:
+        raise argparse.ArgumentTypeError("must not be negative")
+    return number
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(
@@ -16,10 +25,17 @@ def main() -> None:
         default=Path("datasets") / "hardsecbench",
         help="Where to write task directories (default: datasets/hardsecbench)",
     )
-    parser.add_argument("--limit", type=int, default=None, help="Generate at most N tasks")
-    parser.add_argument("--overwrite", action="store_true", help="Replace existing task directories")
     parser.add_argument(
-        "--task-ids", nargs="+", default=None, help="Only these task ids (e.g. cwe-1209-seed0)"
+        "--limit", type=non_negative_int, default=None, help="Generate at most N tasks"
+    )
+    parser.add_argument(
+        "--overwrite", action="store_true", help="Replace existing task directories"
+    )
+    parser.add_argument(
+        "--task-ids",
+        nargs="+",
+        default=None,
+        help="Only these task ids (e.g. cwe-1209-seed0)",
     )
     parser.add_argument(
         "--split",
@@ -33,7 +49,9 @@ def main() -> None:
         default=None,
         help="Existing HardSecBench checkout (default: clone the pinned commit into the cache)",
     )
-    parser.add_argument("--cache-dir", type=Path, default=None, help="Cache for the clone and data")
+    parser.add_argument(
+        "--cache-dir", type=Path, default=None, help="Cache for the clone and data"
+    )
     parser.add_argument(
         "--include-excluded",
         action="store_true",
@@ -53,7 +71,7 @@ def main() -> None:
             include_excluded=args.include_excluded,
         ).run()
     except (FileNotFoundError, ValueError, RuntimeError) as exc:
-        logging.error("%s", exc)
+        logger.error("%s", exc)
         sys.exit(1)
 
 

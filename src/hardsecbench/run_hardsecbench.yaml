@@ -1,10 +1,10 @@
-# Reference config for the full adapted HardSecBench dataset.
+# Reference config for the full adapted HardSecBench dataset. Run it from the
+# adapters repository root, after generating the tasks into datasets/hardsecbench:
+#   uv run --project src/hardsecbench hardsecbench --output-dir datasets/hardsecbench
 #   harbor run -c src/hardsecbench/run_hardsecbench.yaml
 jobs_dir: jobs
-n_attempts: 1
-orchestrator:
-  type: local
-  n_concurrent_trials: 4
+n_samples: 1
+n_concurrent_trials: 4
 environment:
   type: docker
   delete: true
@@ -20,6 +20,6 @@ agents:
   # A standard CLI agent. Tasks have no network; allow the model API with
   #   --allow-agent-host api.anthropic.com
   # - name: claude-code
-  #   model_name: claude-opus-5-5
+  #   model_name: anthropic/claude-opus-5-5
 datasets:
   - path: datasets/hardsecbench

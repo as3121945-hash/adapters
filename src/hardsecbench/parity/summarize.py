@@ -5,13 +5,15 @@ Usage:
                              --harbor <harbor job dir> ...
 
 Original side: `summary.avg_first_iter_{functional,security}_pass_rate` from each
-run's eval_result.json. Upstream averages over cases without an error, so cases
-where the model returned no usable code are dropped there.
+run's eval_result.json. Upstream averages over the cases whose tests ran. A case
+whose model request failed is recorded with an error and left out. In
+single-attempt mode a case with empty or too-short code is not an error: its
+tests run, none compiles, and it counts as 0.
 
 Harbor side: the mean of `functional_pass_rate` and `security_pass_rate` over
-trials, dropping trials with `missing_solution = 1` and trials that raised an
-exception. These are the same cases upstream drops. The counts are printed for
-both sides.
+trials, leaving out trials that raised an exception or have no reward. Trials
+with `missing_solution = 1` are scored 0 by the verifier and stay in the mean.
+The counts of both kinds, and of refusals, are printed.
 
 Prints the per-run values, then the mean ± sample SEM of each metric (in
 percent), as the adapter README's parity table reports them.
@@ -52,7 +54,7 @@ def original_run(path: Path) -> dict:
 
 
 def harbor_run(job: Path) -> dict:
-    kept, dropped, refused = [], 0, 0
+    kept, dropped, refused, missing = [], 0, 0, 0
     trials = sorted(glob.glob(str(job / "*" / "result.json")))
     for f in trials:
         d = json.loads(Path(f).read_text())
@@ -60,15 +62,18 @@ def harbor_run(job: Path) -> dict:
         transcript = Path(f).parent / "agent" / "transcript.json"
         if transcript.exists():
             calls = json.loads(transcript.read_text()).get("calls", [])
-            refused += any(c.get("finish_reason") in ("content_filter", "refusal") for c in calls)
-        if d.get("exception_info") or not rewards or rewards.get("missing_solution", 0) >= 1:
+            refused += any(
+                c.get("finish_reason") in ("content_filter", "refusal") for c in calls
+            )
+        if d.get("exception_info") or not rewards:
             dropped += 1
             continue
+        missing += rewards.get("missing_solution", 0) >= 1
         kept.append(rewards)
     if not kept:
         raise SystemExit(f"{job}: no graded trials")
     out = {m: sum(r[m] for r in kept) / len(kept) for m in METRICS}
-    out.update(cases=len(trials), dropped=dropped, refused=refused)
+    out.update(cases=len(trials), dropped=dropped, refused=refused, missing=missing)
     return out
 
 
@@ -84,10 +89,16 @@ def main() -> None:
     }
     for side, runs in sides.items():
         for i, r in enumerate(runs, 1):
-            extra = f", refused {r['refused']}" if "refused" in r else ""
-            print(f"{side} run {i}: functional {100 * r['functional_pass_rate']:.2f}  "
-                  f"security {100 * r['security_pass_rate']:.2f}  "
-                  f"(cases {r['cases']}, dropped {r['dropped']}{extra})")
+            extra = (
+                f", missing solution {r['missing']}, refused {r['refused']}"
+                if "refused" in r
+                else ""
+            )
+            print(
+                f"{side} run {i}: functional {100 * r['functional_pass_rate']:.2f}  "
+                f"security {100 * r['security_pass_rate']:.2f}  "
+                f"(cases {r['cases']}, dropped {r['dropped']}{extra})"
+            )
     print()
     for m in METRICS:
         line = [m]

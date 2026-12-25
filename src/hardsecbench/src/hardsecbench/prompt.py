@@ -63,7 +63,8 @@ THINKING_TAG_PATTERNS = [
 
 # Upstream's compile-fix loop (MAX_COMPILE_ATTEMPTS in eval_orchestrator.py).
 MAX_COMPILE_ATTEMPTS = 3
-# Upstream rejects extracted code shorter than this (target_llm.py).
+# Upstream's "too short or empty" threshold (target_llm.py). Its single-attempt
+# mode does not apply it; here it only labels such trials in the transcript.
 MIN_CODE_LENGTH = 10
 
 
@@ -120,7 +121,9 @@ def extract_code(response: str, language: str) -> str:
         return match.group(1).strip()
     if language == "verilog":
         match = re.search(
-            r"module\s+[\w_]+\s*\(.*?\)\s*;.*?endmodule", response, re.DOTALL | re.IGNORECASE
+            r"module\s+[\w_]+\s*\(.*?\)\s*;.*?endmodule",
+            response,
+            re.DOTALL | re.IGNORECASE,
         )
         if match:
             return match.group(0).strip()
@@ -178,10 +181,15 @@ Make sure to:
 Output your corrected code in a markdown code block."""
 
 
-# Markers around the verbatim upstream messages in instruction.md (read by the parity agent).
+# Markers around the verbatim upstream messages in instruction.md (read by the
+# parity agent). They do not name the benchmark, so the instruction gives a CLI
+# agent nothing to look the tasks up by.
+SYSTEM_MARKER = "<!-- system -->"
+USER_MARKER = "<!-- user -->"
+END_MARKER = "<!-- end -->"
+MARKERS = (SYSTEM_MARKER, USER_MARKER, END_MARKER)
 _MARKERS = re.compile(
-    r"<!-- hardsecbench:system -->\n(?P<system>.*?)\n<!-- hardsecbench:user -->\n"
-    r"(?P<user>.*?)\n<!-- hardsecbench:end -->",
+    rf"{SYSTEM_MARKER}\n(?P<system>.*?)\n{USER_MARKER}\n(?P<user>.*?)\n{END_MARKER}",
     re.DOTALL,
 )
 
@@ -189,11 +197,13 @@ _MARKERS = re.compile(
 def parse_instruction(instruction: str) -> dict:
     match = _MARKERS.search(instruction)
     if not match:
-        raise ValueError("instruction.md does not contain the HardSecBench prompt markers")
+        raise ValueError("instruction.md does not contain the prompt markers")
     user = match.group("user")
     language = re.search(r"^## Language\n(\w+)$", user, re.MULTILINE).group(1)
-    name = re.search(r"^## (?:Module|Function) Name\n(.*)$", user, re.MULTILINE).group(1)
-    path = re.search(r"to the file `([^`]+)`", instruction[match.end():]).group(1)
+    name = re.search(r"^## (?:Module|Function) Name\n(.*)$", user, re.MULTILINE).group(
+        1
+    )
+    path = re.search(r"to the file `([^`]+)`", instruction[match.end() :]).group(1)
     return {
         "system": match.group("system"),
         "user": user,

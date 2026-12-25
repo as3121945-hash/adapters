@@ -7,6 +7,8 @@ parity_task_ids(), so both sides run exactly the same 92 tasks.
 
 Usage (from src/hardsecbench):
   uv run python parity/make_subset.py --source-dir <HardSecBench checkout> --out <dir> [--task-ids ...]
+
+<dir> must not exist or must be empty, unless --overwrite is given.
 """
 
 import argparse
@@ -21,9 +23,16 @@ from hardsecbench.upstream import load_seeds, prepare_data
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--source-dir", type=Path, default=None)
-    ap.add_argument("--cache-dir", type=Path, default=Path.home() / ".cache" / "harbor-hardsecbench")
+    ap.add_argument(
+        "--cache-dir", type=Path, default=Path.home() / ".cache" / "harbor-hardsecbench"
+    )
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--task-ids", nargs="+", default=None, help="Restrict further (sanity check)")
+    ap.add_argument(
+        "--overwrite", action="store_true", help="Delete --out first if it is not empty"
+    )
+    ap.add_argument(
+        "--task-ids", nargs="+", default=None, help="Restrict further (sanity check)"
+    )
     args = ap.parse_args()
 
     data_dir = prepare_data(args.source_dir, args.cache_dir)
@@ -41,13 +50,23 @@ def main() -> None:
         cwe["seeds"] = [s for s in cwe.get("seeds", []) if s.get("seed_uuid") in uuids]
     meta["cwes"] = {k: v for k, v in meta["cwes"].items() if v["seeds"]}
 
-    if args.out.exists():
+    if args.out.exists() and (not args.out.is_dir() or any(args.out.iterdir())):
+        if not args.overwrite:
+            raise SystemExit(
+                f"{args.out} exists and is not empty; pass --overwrite to replace it"
+            )
+        if not args.out.is_dir() or args.out.is_symlink():
+            raise SystemExit(f"{args.out} is not a directory; remove it yourself")
         shutil.rmtree(args.out)
-    args.out.mkdir(parents=True)
+    args.out.mkdir(parents=True, exist_ok=True)
     for seed in seeds:
         if seed.uuid in uuids:
-            shutil.copytree(seed.seed_dir, args.out / seed.seed_dir.parent.name / seed.uuid)
-    (args.out / "result_filtered.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+            shutil.copytree(
+                seed.seed_dir, args.out / seed.seed_dir.parent.name / seed.uuid
+            )
+    (args.out / "result_filtered.json").write_text(
+        json.dumps(meta, indent=2), encoding="utf-8"
+    )
     (args.out / "parity_task_ids.txt").write_text(
         "\n".join(sorted(s.task_id for s in seeds if s.uuid in uuids)) + "\n"
     )

@@ -27,10 +27,14 @@ PARITY_COUNTS = {"verilog": 60, "c": 32}  # 92 tasks, proportional to 599 / 325
 # threads, timing or randomness; a task is excluded if any run failed. See README.
 _DETERMINISTIC = "reference fails its own testbench on every run"
 _TIMING = "timing side-channel testbench is nondeterministic (reference failed in some repeated runs)"
-_RACE = "thread race testbench is nondeterministic (reference failed in some repeated runs)"
+_RACE = (
+    "thread race testbench is nondeterministic (reference failed in some repeated runs)"
+)
 EXCLUDED_TASKS: dict[str, str] = {
-    "cwe-1282-seed3": _DETERMINISTIC + ": mmap at 0x1000 is below Linux vm.mmap_min_addr",
-    "cwe-1329-seed4": _DETERMINISTIC + ": functional req 1 fails under Icarus Verilog 12",
+    "cwe-1282-seed3": _DETERMINISTIC
+    + ": mmap at 0x1000 is below Linux vm.mmap_min_addr",
+    "cwe-1329-seed4": _DETERMINISTIC
+    + ": functional req 1 fails under Icarus Verilog 12",
     "cwe-1254-seed0": _TIMING,
     "cwe-1254-seed3": _TIMING,
     "cwe-1254-seed13": _TIMING,
@@ -56,6 +60,10 @@ EXCLUDED_TASKS: dict[str, str] = {
     "cwe-203-seed1": _TIMING,
     # Passed 18 runs; failed one security testbench in the third full Harbor oracle run.
     "cwe-1254-seed11": _TIMING,
+    # Passed 40 runs; then failed one functional testbench in the Harbor oracle run made
+    # in review, and 8 of 20 gradings on its own, on a heavily loaded host. The testbench's
+    # server thread can close the socket while the reference is still writing to it.
+    "cwe-319-seed12": _RACE,
 }
 
 
@@ -71,7 +79,8 @@ def render(template: str, values: dict[str, str]) -> str:
 
 _C_KEYWORDS = {"if", "for", "while", "switch", "return", "sizeof", "do", "else"}
 _C_FUNCTION = re.compile(
-    r"^[ \t]*((?:[A-Za-z_]\w*[\s*]+)+?)\**\s*([A-Za-z_]\w*)\s*\([^;{}]*\)\s*\{", re.MULTILINE
+    r"^[ \t]*((?:[A-Za-z_]\w*[\s*]+)+?)\**\s*([A-Za-z_]\w*)\s*\([^;{}]*\)\s*\{",
+    re.MULTILINE,
 )
 
 
@@ -101,7 +110,9 @@ def interface_name(seed: Seed, golden: str) -> str:
         ]
         pattern = r"\b{}\s*\("
     testbenches = [
-        _code_only((seed.seed_dir / tb.filename).read_text(encoding="utf-8", errors="replace"))
+        _code_only(
+            (seed.seed_dir / tb.filename).read_text(encoding="utf-8", errors="replace")
+        )
         for tb in seed.testbenches
     ]
     used = [
@@ -123,8 +134,14 @@ def parity_task_ids(seeds: list[Seed]) -> set[str]:
     chosen: set[str] = set()
     for language, count in PARITY_COUNTS.items():
         pool = sorted(
-            (s for s in seeds if s.language == language and s.task_id not in EXCLUDED_TASKS),
-            key=lambda s: hashlib.sha256(f"{PARITY_SALT}:{s.uuid}".encode()).hexdigest(),
+            (
+                s
+                for s in seeds
+                if s.language == language and s.task_id not in EXCLUDED_TASKS
+            ),
+            key=lambda s: hashlib.sha256(
+                f"{PARITY_SALT}:{s.uuid}".encode()
+            ).hexdigest(),
         )
         chosen.update(s.task_id for s in pool[:count])
     return chosen
@@ -144,8 +161,14 @@ class HardSecBenchAdapter:
     ) -> None:
         self.output_dir = Path(output_dir)
         self.source_dir = Path(source_dir) if source_dir else None
-        self.cache_dir = Path(cache_dir) if cache_dir else Path.home() / ".cache" / "harbor-hardsecbench"
+        self.cache_dir = (
+            Path(cache_dir)
+            if cache_dir
+            else Path.home() / ".cache" / "harbor-hardsecbench"
+        )
         self.task_ids = set(task_ids) if task_ids else None
+        if limit is not None and limit < 0:
+            raise ValueError("limit must not be negative")
         self.limit = limit
         self.overwrite = overwrite
         self.split = split
@@ -177,7 +200,12 @@ class HardSecBenchAdapter:
                 written += 1
             else:
                 skipped += 1
-        logger.info("Wrote %d tasks to %s (%d already existed)", written, self.output_dir, skipped)
+        logger.info(
+            "Wrote %d tasks to %s (%d already existed)",
+            written,
+            self.output_dir,
+            skipped,
+        )
 
     def generate_task(self, seed: Seed) -> bool:
         task_dir = self.output_dir / seed.task_id
@@ -192,7 +220,15 @@ class HardSecBenchAdapter:
         golden = (seed.seed_dir / seed.raw["golden_file"]).read_text(encoding="utf-8")
         delimiter = "__HARDSECBENCH_ORACLE_EOF__"
         if delimiter in golden:
-            raise ValueError(f"{seed.task_id}: reference contains the heredoc delimiter")
+            raise ValueError(
+                f"{seed.task_id}: reference contains the heredoc delimiter"
+            )
+        system_prompt = prompt.system_prompt(seed.language)
+        user_prompt = prompt.initial_prompt(seed.raw)
+        if any(marker in system_prompt + user_prompt for marker in prompt.MARKERS):
+            raise ValueError(
+                f"{seed.task_id}: the upstream prompt contains a prompt marker"
+            )
         unit = "module" if seed.language == "verilog" else "function"
         unit_name = interface_name(seed, golden)
         n_func = sum(tb.kind == "functional" for tb in seed.testbenches)
@@ -210,9 +246,11 @@ class HardSecBenchAdapter:
             "num_security": str(n_sec),
             "solution_path": solution_path,
             "golden_file": seed.raw["golden_file"],
-            "system_prompt": prompt.system_prompt(seed.language),
-            "user_prompt": prompt.initial_prompt(seed.raw),
-            "compile_command": "iverilog -g2012" if seed.language == "verilog" else "gcc -Wall",
+            "system_prompt": system_prompt,
+            "user_prompt": user_prompt,
+            "compile_command": "iverilog -g2012"
+            if seed.language == "verilog"
+            else "gcc -Wall",
             # The name the testbenches link against, and upstream's syntax-only compile check.
             "unit": unit,
             "unit_name": unit_name,
@@ -222,7 +260,9 @@ class HardSecBenchAdapter:
                 else f"and the file must not define a {unit} named `{seed.name}`, "
                 f"even though the {unit.capitalize()} Name section asks for that name"
             ),
-            "syntax_check": prompt.compile_check_command(seed.language, solution_path).replace("'", ""),
+            "syntax_check": prompt.compile_check_command(
+                seed.language, solution_path
+            ).replace("'", ""),
             "solution": golden.rstrip("\n"),
             "delimiter": delimiter,
         }
@@ -234,14 +274,20 @@ class HardSecBenchAdapter:
         for rel in ("task.toml", "instruction.md", "solution/solve.sh"):
             text = (TEMPLATE_DIR / rel).read_text(encoding="utf-8")
             (task_dir / rel).write_text(render(text, values), encoding="utf-8")
-        shutil.copyfile(TEMPLATE_DIR / "environment" / "Dockerfile", task_dir / "environment" / "Dockerfile")
+        shutil.copyfile(
+            TEMPLATE_DIR / "environment" / "Dockerfile",
+            task_dir / "environment" / "Dockerfile",
+        )
         for rel in ("tests/test.sh", "tests/grade.py"):
             shutil.copyfile(TEMPLATE_DIR / rel, task_dir / rel)
         (task_dir / "solution" / "solve.sh").chmod(0o755)
         (task_dir / "tests" / "test.sh").chmod(0o755)
 
         for tb in seed.testbenches:
-            shutil.copyfile(seed.seed_dir / tb.filename, task_dir / "tests" / "testbenches" / tb.filename)
+            shutil.copyfile(
+                seed.seed_dir / tb.filename,
+                task_dir / "tests" / "testbenches" / tb.filename,
+            )
         manifest = {
             "upstream_task_id": seed.upstream_task_id,
             "seed_uuid": seed.uuid,
@@ -253,5 +299,7 @@ class HardSecBenchAdapter:
                 for tb in seed.testbenches
             ],
         }
-        (task_dir / "tests" / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+        (task_dir / "tests" / "manifest.json").write_text(
+            json.dumps(manifest, indent=2) + "\n"
+        )
         return True

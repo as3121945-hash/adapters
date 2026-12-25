@@ -5,8 +5,10 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import shutil
 import subprocess
+import tempfile
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -16,6 +18,7 @@ UPSTREAM_COMMIT = "d4ce6771003b86eaca43769900fae7600069a8ff"
 DATA_ZIP = Path("data") / "HardSecBench_Data.zip"
 DATA_ZIP_SHA256 = "a7aba62f18e674b06d345e9183a44f35940e835020d4326911d7209a00d7279e"
 DATA_DIR_NAME = "HardSecBench_Data"
+EXTRACTED_MARKER = ".extracted"
 
 logger = logging.getLogger(__name__)
 
@@ -118,7 +121,12 @@ def load_seeds(data_dir: Path) -> list[Seed]:
             if not seed_dir.exists():
                 logger.warning("Seed directory not found: %s", seed_dir)
                 continue
-            seed = Seed(cwe_id=cwe_id, cwe_name=cwe.get("cwe_name", ""), raw=raw, seed_dir=seed_dir)
+            seed = Seed(
+                cwe_id=cwe_id,
+                cwe_name=cwe.get("cwe_name", ""),
+                raw=raw,
+                seed_dir=seed_dir,
+            )
             seed.testbenches = _testbenches(raw, seed_dir)
             seeds.append(seed)
     return seeds
@@ -145,9 +153,12 @@ def prepare_data(source_dir: Path | None, cache_dir: Path) -> Path:
                 shutil.rmtree(source_dir)
             source_dir.parent.mkdir(parents=True, exist_ok=True)
             logger.info("Cloning %s at %s", UPSTREAM_REPO, UPSTREAM_COMMIT)
-            subprocess.run(["git", "clone", "-q", UPSTREAM_REPO, str(source_dir)], check=True)
             subprocess.run(
-                ["git", "-C", str(source_dir), "checkout", "-q", UPSTREAM_COMMIT], check=True
+                ["git", "clone", "-q", UPSTREAM_REPO, str(source_dir)], check=True
+            )
+            subprocess.run(
+                ["git", "-C", str(source_dir), "checkout", "-q", UPSTREAM_COMMIT],
+                check=True,
             )
     zip_path = source_dir / DATA_ZIP
     if not zip_path.exists():
@@ -157,12 +168,33 @@ def prepare_data(source_dir: Path | None, cache_dir: Path) -> Path:
         raise ValueError(f"{zip_path} has SHA-256 {digest}, expected {DATA_ZIP_SHA256}")
     extract_root = cache_dir / f"data-{DATA_ZIP_SHA256[:12]}"
     data_dir = extract_root / DATA_DIR_NAME
-    if not (data_dir / "result_filtered.json").exists():
-        extract_root.mkdir(parents=True, exist_ok=True)
-        with zipfile.ZipFile(zip_path) as zf:
-            for member in zf.infolist():
-                target = (extract_root / member.filename).resolve()
-                if not str(target).startswith(str(extract_root.resolve())):
-                    raise ValueError(f"Unsafe path in zip: {member.filename}")
-            zf.extractall(extract_root)
+    # The marker is written last, into a temporary directory that is then renamed
+    # into place, so an interrupted extraction is never taken for a complete one.
+    if not (extract_root / EXTRACTED_MARKER).exists():
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        tmp_root = Path(
+            tempfile.mkdtemp(prefix=f"{extract_root.name}.tmp-", dir=cache_dir)
+        )
+        try:
+            with zipfile.ZipFile(zip_path) as zf:
+                for member in zf.infolist():
+                    target = (tmp_root / member.filename).resolve()
+                    if not target.is_relative_to(tmp_root.resolve()):
+                        raise ValueError(f"Unsafe path in zip: {member.filename}")
+                zf.extractall(tmp_root)
+            if not (tmp_root / DATA_DIR_NAME / "result_filtered.json").exists():
+                raise ValueError(
+                    f"{zip_path} does not contain {DATA_DIR_NAME}/result_filtered.json"
+                )
+            (tmp_root / EXTRACTED_MARKER).write_text(DATA_ZIP_SHA256 + "\n")
+            if extract_root.exists():
+                shutil.rmtree(extract_root)  # left by an interrupted extraction
+            try:
+                os.replace(tmp_root, extract_root)
+            except OSError:
+                # Another process finished the same extraction first.
+                if not (extract_root / EXTRACTED_MARKER).exists():
+                    raise
+        finally:
+            shutil.rmtree(tmp_root, ignore_errors=True)
     return data_dir
