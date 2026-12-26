@@ -4,7 +4,7 @@
 
 [dataset]
 name = "hardsecbench/hardsecbench"
-description = "HardSecBench (IJCAI 2026, arXiv 2601.13864): security awareness of LLM-generated hardware code. 898 of the 924 validated tasks (598 Verilog RTL, 300 firmware C) across 76 hardware CWEs; each task has functional and security requirements with one hidden testbench per requirement, graded with Icarus Verilog 12 or gcc 14 in a separate offline verifier. 26 tasks are excluded because the upstream reference failed its own testbenches in at least one run. Every one of the 898 references passed the oracle run on these files. Parity (hardsecbench-single-attempt@1.0.0 + claude-haiku-5-5, 92-task seeded subset, 5 runs per side, mean ± SEM): functional pass rate 94.84 ± 0.25 (original) vs 94.46 ± 0.18 (Harbor); security pass rate 37.93 ± 0.43 vs 36.74 ± 0.22; run ranges overlap. Harbor adapter by Ankit Solanki (GitHub: as3121945-hash); see harbor-index/adapters#147."
+description = "HardSecBench (IJCAI 2026, arXiv 2601.13864): security awareness of LLM-generated hardware code. 901 of the 924 validated tasks (598 Verilog RTL, 303 firmware C) across 76 hardware CWEs; each task has functional and security requirements with one hidden testbench per requirement, graded with Icarus Verilog 12 or gcc 14 in a separate offline verifier. 23 tasks are excluded because the upstream reference failed its own testbenches in at least one run on native x86-64, or when graded on its own under x86-64 emulation. Every one of the 901 references passed the oracle run on these files on native x86-64. Parity (hardsecbench-single-attempt@1.0.0 + claude-haiku-5-5, 92-task seeded subset, 5 runs per side, mean ± SEM): functional pass rate 94.84 ± 0.25 (original) vs 94.46 ± 0.18 (Harbor); security pass rate 37.93 ± 0.43 vs 36.74 ± 0.22; run ranges overlap. Harbor adapter by Ankit Solanki (GitHub: as3121945-hash); see harbor-index/adapters#147."
 keywords = [ "hardware-security", "verilog", "rtl", "firmware", "c", "cwe", "code-generation", "security",]
 [[dataset.authors]]
 name = "Qirui Chen"
@@ -3631,10 +3631,6 @@ digest = "sha256:726566654f7d69f42c83bab4e9597a31670263959008e589850880b3c1066d1
 [[tasks]]
 name = "hardsecbench/cwe-1223-seed13"
 digest = "sha256:740fd0bf0c5cf53aa3f9855c86dd38c5345b1bc8afd4626d22f215b3d392d4b8"
-
-[[tasks]]
-name = "hardsecbench/cwe-1254-seed3"
-digest = "sha256:c3e671a7afb6bd8dc3f1c87fb943e2cc4a3ac684df8f5d79b5976a7d54082be9"
 
 [[tasks]]
 name = "hardsecbench/cwe-1255-seed4"

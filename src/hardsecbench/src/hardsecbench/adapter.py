@@ -36,7 +36,7 @@ EXCLUDED_TASKS: dict[str, str] = {
     + ": mmap at 0x1000 is below Linux vm.mmap_min_addr",
     "cwe-1329-seed4": _DETERMINISTIC
     + ": functional req 1 fails under Icarus Verilog 12",
-    # Fail on native x86-64 (at least 1 of 60 runs, alone or with 4 or 6 containers).
+    # Fail on native x86-64: at least 2 of 120 runs (alone, or with 4 or 6 containers).
     "cwe-1223-seed3": _RACE,
     "cwe-1224-seed1": _RACE,
     "cwe-1251-seed6": _RACE,
@@ -45,6 +45,8 @@ EXCLUDED_TASKS: dict[str, str] = {
     "cwe-1254-seed13": _TIMING,
     "cwe-1255-seed0": _TIMING,
     "cwe-1255-seed6": _TIMING,
+    "cwe-1264-seed3": _TIMING
+    + " (rdtsc/clflush cache timing; 0 of 20 on its own under emulation)",
     "cwe-1298-seed2": _RACE,
     "cwe-1300-seed1": _TIMING,
     "cwe-1300-seed11": _TIMING,
@@ -55,24 +57,24 @@ EXCLUDED_TASKS: dict[str, str] = {
     # The testbench's server thread can close the socket while the reference is
     # still writing to it.
     "cwe-319-seed12": _RACE,
-    # Passed every run under emulation; failed 1 of 40 runs on native x86-64.
+    # Failed 1 of 120 runs on native x86-64 (with 6 containers).
+    "cwe-1254-seed3": _TIMING,
+    # Passed every run under emulation; failed 1 of 80 runs on native x86-64.
     "cwe-1255-seed10": _TIMING,
     "cwe-1300-seed7": _TIMING,
-    # Pass 60 of 60 runs on native x86-64, but fail on their own under emulation.
+    # Passes 120 of 120 runs on native x86-64, but failed 1 of 20 on its own under
+    # emulation.
     "cwe-1240-seed7": _TIMING,
-    "cwe-1264-seed3": _TIMING
-    + " (rdtsc/clflush cache timing; 0 of 20 under emulation)",
 }
 
 # Tasks that were excluded when the parity subset was drawn and restored later:
-# their references pass 60 of 60 runs on native x86-64 and 20 of 20 on their own
+# their references pass 120 of 120 runs on native x86-64 and 20 of 20 on their own
 # under emulation, and had failed only with several containers at once under
 # emulation. They stay out of the parity pool, so that the subset, and the parity
 # runs made on it, are unchanged.
 RESTORED_AFTER_PARITY: frozenset[str] = frozenset(
     {
         "cwe-1223-seed13",
-        "cwe-1254-seed3",
         "cwe-1255-seed4",
         "cwe-1300-seed3",
         "cwe-203-seed1",

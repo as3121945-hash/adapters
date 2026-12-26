@@ -1,7 +1,6 @@
 name: hardsecbench references on native x86-64
 on:
-  push:
-    branches: [hardsecbench-x86-check]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
