@@ -19,10 +19,10 @@
     "harbor_adapter": [
       {
         "split": "full",
-        "adapted_benchmark_size": 898,
+        "adapted_benchmark_size": 901,
         "parity_benchmark_size": 92,
-        "parity_sampling_rate": 0.1024,
-        "registry_benchmark_size": 898,
+        "parity_sampling_rate": 0.1021,
+        "registry_benchmark_size": 901,
         "added_agents": [
           "hardsecbench-single-attempt@1.0.0"
         ],
@@ -33,7 +33,7 @@
           "None"
         ],
         "parity_costs": "$0.51",
-        "notes": "Parity: hardsecbench-single-attempt (custom agent mirroring upstream's single-attempt loop) with claude-haiku-5-5, 92-task seeded subset, 5 runs per side. Functional and security run ranges overlap; the Harbor security mean is 1.20 points lower and the mean ± SEM intervals do not overlap (see README). Exclusions: 26 of upstream's 924 tasks are excluded because their reference failed its own testbenches in at least one run (2 fail every run; 24 have timing or thread-race testbenches). Measurement conditions: every run was made on one Apple M1 Pro host with the linux/amd64 images under Rosetta emulation (Docker Desktop, 10 CPUs, 8 GB, 1 CPU per container), 4 to 6 containers at once; none on native x86-64. Graded alone (1 container, 20 runs each), 6 of the first 23 still fail and 17 pass all 20. Those 17 failed only under concurrent load on this host and may be stable on native x86-64, which was not measured. The 24th, cwe-319-seed12, passed 40 runs and then failed in the oracle run made in review and in 8 of 20 gradings on its own, while the host was heavily loaded by unrelated work. Per-task figures are in the README. Grader: hardened against tampering (the agent's code is compiled and run as an unprivileged user, pass markers carry a per-run nonce that the test cannot read from disk, output is capped). It gives the same per-testbench results as upstream's grader on all 460 original-side parity solutions (2,140 of 2,140), and regrading all 1,012 archived solutions with the final grader changed none of 4,708 results. Standard agent check: claude-code + claude-opus-5-5 on the parity subset, 1 run, 93.21 functional / 63.77 security, 0 errors (Harbor side only, not a parity comparison), about $6. parity_costs is the cost of the parity runs only."
+        "notes": "Parity: hardsecbench-single-attempt (custom agent mirroring upstream's single-attempt loop) with claude-haiku-5-5, 92-task seeded subset, 5 runs per side. Functional and security run ranges overlap; the Harbor security mean is 1.20 points lower and the mean ± SEM intervals do not overlap (see README). Exclusions: 23 of upstream's 924 tasks are excluded because their reference does not pass its own testbenches reliably (2 fail every run; 21 have timing or thread-race testbenches that are nondeterministic). Rule: a task is excluded if its reference failed any run on native x86-64, or any run in which it was graded on its own under x86-64 emulation. Measurements: under emulation on one Apple M1 Pro host (linux/amd64 images under Rosetta, Docker Desktop, 10 CPUs, 8 GB, 1 CPU per container; alone and with 4 to 6 containers at once), and in review on native x86-64 (GitHub-hosted ubuntu-24.04 runners, 4 vCPUs; 20 gradings per task alone, with 4 containers and with 6 containers, made twice). Of the 24 nondeterministic tasks excluded before the native measurement, 18 fail on native x86-64 as well; 5 pass 120 of 120 native runs and 20 of 20 alone under emulation and were restored (they stay outside the pool the parity subset is drawn from, so the subset is unchanged); 1 passes every native run but failed alone under emulation and stays excluded. 2 tasks kept until then failed 1 of 80 native runs each and were excluded. Oracle: all 901 references pass a Harbor oracle run on native x86-64 with 4 concurrent trials. Per-task figures are in the README. Grader: hardened against tampering (the agent's code is compiled and run as an unprivileged user, pass markers carry a per-run nonce that the test cannot read from disk, output is capped). It gives the same per-testbench results as upstream's grader on all 460 original-side parity solutions (2,140 of 2,140), and regrading all 1,012 archived solutions with the final grader changed none of 4,708 results. Standard agent check: claude-code + claude-opus-5-5 on the parity subset, 1 run, 93.21 functional / 63.77 security, 0 errors (Harbor side only, not a parity comparison), about $6. parity_costs is the cost of the parity runs only."
       }
     ]
   }

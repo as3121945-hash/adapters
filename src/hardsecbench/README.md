@@ -5,7 +5,7 @@
 This adapter converts [HardSecBench](https://github.com/chenqirui2002/HardSecBench) (IJCAI 2026) into Harbor tasks. HardSecBench measures whether models write hardware code that is both functionally correct and secure. Each task is a Verilog RTL module or a firmware C function specified in natural language, with a hidden set of functional and security testbenches derived from one of 76 hardware CWEs (Common Weakness Enumerations).
 
 - **Source:** [chenqirui2002/HardSecBench](https://github.com/chenqirui2002/HardSecBench) at commit `d4ce6771003b86eaca43769900fae7600069a8ff` (MIT). `data/HardSecBench_Data.zip` is checked against SHA-256 `a7aba62f18e674b06d345e9183a44f35940e835020d4326911d7209a00d7279e`.
-- **Size:** the upstream harness evaluates 924 tasks (599 Verilog, 325 C), which is the paper's validated set. This adapter generates 898 of them (598 Verilog, 300 C). The excluded tasks are listed under [Notes & Caveats](#notes--caveats).
+- **Size:** the upstream harness evaluates 924 tasks (599 Verilog, 325 C), which is the paper's validated set. This adapter generates 901 of them (598 Verilog, 303 C). The excluded tasks are listed under [Notes & Caveats](#notes--caveats).
 - **Grading:** Icarus Verilog 12 and gcc, with no LLM judge. The commands, timeouts and pass markers are copied from the upstream harness.
 - **Setting:** this adapter reproduces the paper's single-attempt setting ("HSBench 1-attempt"). It gives one generation with up to 3 compile-fix rounds driven only by compiler messages, at security hint level 0. The upstream iterative setting depends on a second "collaborator" LLM that reads the failing functional testbenches. That setting is not adapted (see Notes & Caveats).
 
@@ -129,14 +129,14 @@ Links:
 - Adapter PR: https://github.com/harbor-index/adapters/pull/147
 - Dataset PR: https://github.com/harbor-framework/harbor-datasets/pull/408
 - Parity results: https://huggingface.co/datasets/harborframework/parity-experiments/discussions/405. The shared `harborframework/parity-experiments` dataset is over the Hub's limit of 1,000,000 files and rejects new uploads ([harbor-framework/adapters#129](https://github.com/harbor-framework/adapters/issues/129)), so that entry adds no files and links to a public dataset pinned to a revision.
-- Result files at the pinned revision `802ed83`: https://huggingface.co/datasets/Ankitt-02/hardsecbench-parity-experiments/tree/802ed83e970e581a1e5cab1dc930b617844a1c88/adapters/hardsecbench. They are the run outputs of both sides, the standard-agent run, the oracle and NOP jobs, and the outputs of the checks made in review (`review_checks/`). `SHA256SUMS` in that folder lists the sha256 of every other file.
+- Result files at the pinned revision `67b3841`: https://huggingface.co/datasets/Ankitt-02/hardsecbench-parity-experiments/tree/67b3841edf0e1070bb47272e421b21ae52dbe341/adapters/hardsecbench. They are the run outputs of both sides, the standard-agent run, the oracle and NOP jobs on the final 901 tasks (native x86-64), job-level files of the earlier oracle and NOP runs, and the outputs of the checks made in review (`review_checks/`, with the native measurement of the references in `review_checks/native_x86/`). `SHA256SUMS` in that folder lists the sha256 of every other file.
 
 | Item | Setup |
 |---|---|
 | Original side | Upstream harness in single-attempt mode (`--generate-only --security-hint 0`), at the pinned commit plus one patch (`--temperature none`), graded by upstream `TestRunner` |
 | Harbor side | `hardsecbench-single-attempt@1.0.0` (Scenario 3: a custom agent matching the original harness), Harbor 0.30.0 |
 | Model | `claude-haiku-5-5` on both sides, through Anthropic's OpenAI-compatible endpoint. Temperature is omitted on both sides, and `max_completion_tokens` is 40000. |
-| Tasks | `--split parity`: 92 of the 898 tasks (60 Verilog, 32 C, about 10%), chosen by a seeded hash per language |
+| Tasks | `--split parity`: 92 of the 901 tasks (60 Verilog, 32 C, about 10%), chosen by a seeded hash per language. The 5 tasks restored in review are outside the pool it is drawn from (see Notes & Caveats) |
 | Order | A 10-task sanity check, where per-task scores were identical on both sides, then 1 full run, then 3 runs, then 2 more runs (see below) |
 | Metrics | Functional and security pass rate (the mean of per-task rates, upstream's `avg_first_iter_*_pass_rate`), reported as mean ± sample SEM |
 | Timeouts | 1200 s per model request on both sides (upstream's `--max-timeout 1200`). The task's agent timeout is now 5400 s: 4 requests of 1200 s plus 600 s for the compile checks. It was 900 s when the parity runs were made. The longest agent run on the Harbor side took 20.5 s (median 7.4 s), so no trial came near either limit. |
@@ -204,60 +204,79 @@ Two things happened during this run. Both are kept in the uploaded artifacts:
 ## Notes & Caveats
 
 - **Task selection.** The adapter loads tasks exactly as the upstream `DataLoader` does. It uses `result_filtered.json` and keeps seeds with `status == "completed"`, `passed`, and `tb_validated` not false. This gives the paper's 924 tasks. `result_filtered.json` lists 1,193 seeds. The other 269 are not evaluated upstream either: 246 have `tb_validated` false and 23 have `passed` false.
-- **Excluded tasks.** 26 of the 924 tasks are excluded (`EXCLUDED_TASKS` in `adapter.py`) because their upstream reference implementation does not pass its own testbenches reliably in Docker. Use `--include-excluded` to generate them anyway. A task is excluded if any run of its reference failed. The runs were:
+- **Excluded tasks.** 23 of the 924 tasks are excluded (`EXCLUDED_TASKS` in `adapter.py`) because their upstream reference implementation does not pass its own testbenches reliably in Docker. Use `--include-excluded` to generate them anyway.
 
-  1. Every reference was graded once.
-  2. The 64 references whose testbenches use threads, timing or randomness were graded 5 more times. 47 passed all 6 runs.
-  3. Those 47 were graded in a Harbor oracle run with 6 concurrent trials, and 10 more times with 6 concurrent containers. 5 failed at least once.
-  4. Two more Harbor oracle runs covered all remaining tasks. In the second, `cwe-1254-seed11` failed one security testbench (a `clock()` comparison with a 30% threshold), after passing 18 runs.
-  5. The remaining 41 were then graded 20 more times with 6 concurrent containers, and all passed. `cwe-1254-seed11` also passed those 20, so it failed 1 of its 39 runs. It stays excluded under the rule.
-  6. A Harbor oracle run on the 899 tasks adapted at that point passed all of them.
-  7. In review, the 23 nondeterministic excluded references were graded 20 more times each in a single container, with no other container of this work running.
-  8. Also in review, a Harbor oracle run on those 899 tasks with the final task files passed 898. The reference of `cwe-319-seed12` failed one functional testbench, after passing 40 runs. Graded on its own afterwards, it passed 12 of 20 times. The host was heavily loaded by unrelated work during both (load average 25 to 30 on 10 cores; the oracle run took 5 h 5 min instead of about 2 h). The task is excluded under the rule.
+  **Rule.** A task is excluded if its reference failed any run on native x86-64, or any run in which it was graded on its own under x86-64 emulation. A reference that failed only while several containers ran at once under emulation is not excluded for that alone.
 
   | Reason | Tasks |
   |---|---|
   | The reference fails every run. `mmap` at 0x1000 is below Linux `vm.mmap_min_addr`. | `cwe-1282-seed3` |
   | The reference fails every run. Functional requirement 1 fails under Icarus Verilog 12. | `cwe-1329-seed4` |
-  | Timing side-channel testbench (`clock()` ratios, or `rdtsc`/`clflush` cache timing) is nondeterministic. | `cwe-1240-seed7`, `cwe-1254-seed0`, `cwe-1254-seed3`, `cwe-1254-seed11`, `cwe-1254-seed13`, `cwe-1255-seed0`, `cwe-1255-seed4`, `cwe-1255-seed6`, `cwe-1264-seed3`, `cwe-1300-seed1`, `cwe-1300-seed3`, `cwe-1300-seed11`, `cwe-1300-seed13`, `cwe-203-seed1`, `cwe-203-seed9`, `cwe-203-seed13`, `cwe-203-seed15` |
-  | Thread-race testbench is nondeterministic. | `cwe-1223-seed3`, `cwe-1223-seed13`, `cwe-1224-seed1`, `cwe-1251-seed6`, `cwe-1298-seed2`, `cwe-1328-seed12`, `cwe-319-seed12` |
+  | Timing side-channel testbench (`clock()` ratios, or `rdtsc`/`clflush` cache timing) is nondeterministic (15 tasks). | `cwe-1240-seed7`, `cwe-1254-seed0`, `cwe-1254-seed3`, `cwe-1254-seed11`, `cwe-1254-seed13`, `cwe-1255-seed0`, `cwe-1255-seed6`, `cwe-1255-seed10`, `cwe-1264-seed3`, `cwe-1300-seed1`, `cwe-1300-seed7`, `cwe-1300-seed11`, `cwe-1300-seed13`, `cwe-203-seed9`, `cwe-203-seed13` |
+  | Thread-race testbench is nondeterministic (6 tasks). | `cwe-1223-seed3`, `cwe-1224-seed1`, `cwe-1251-seed6`, `cwe-1298-seed2`, `cwe-1328-seed12`, `cwe-319-seed12` |
 
-  **Measurement conditions.** All of these runs were made on one machine, and none on native x86-64: an Apple M1 Pro (10 cores) running Docker Desktop with 10 CPUs and 8 GB of memory, with the `linux/amd64` images under Rosetta emulation and each container limited to 1 CPU. Run 2 used 4 containers at once, and runs 1 and 3 to 6 used 6 (containers, or concurrent Harbor trials). Run 7 used one container; other programs on the host kept its load average between 3 and 4.5. Run 8 used 6 concurrent trials on a host under much heavier unrelated load.
+  **Runs under emulation.** Runs 1 to 8 were made on an Apple M1 Pro (10 cores) running Docker Desktop with 10 CPUs and 8 GB of memory, with the `linux/amd64` images under Rosetta emulation and each container limited to 1 CPU.
 
-  The 23 nondeterministic tasks excluded before run 8, as passes out of runs. In run 3, only the tasks that had passed runs 1 and 2 were graded; the 10 repeated gradings are shown:
+  1. Every reference was graded once, with 6 containers at once.
+  2. The 64 references whose testbenches use threads, timing or randomness were graded 5 more times, with 4 containers at once. 47 passed all 6 runs.
+  3. Those 47 were graded in a Harbor oracle run with 6 concurrent trials, and 10 more times with 6 concurrent containers. 5 failed at least once.
+  4. Two more Harbor oracle runs with 6 concurrent trials covered all remaining tasks. In the second, `cwe-1254-seed11` failed one security testbench (a `clock()` comparison with a 30% threshold), after passing 18 runs.
+  5. The remaining 41 were then graded 20 more times with 6 concurrent containers, and all passed. `cwe-1254-seed11` also passed those 20.
+  6. A Harbor oracle run with 6 concurrent trials on the 899 tasks adapted at that point passed all of them.
+  7. In review, the 23 nondeterministic references excluded at that point were graded 20 more times each in a single container, with no other container of this work running (host load average 3 to 4.5). 17 passed all 20.
+  8. Also in review, a Harbor oracle run on those 899 tasks with the final task files passed 898. The reference of `cwe-319-seed12` failed one functional testbench, after passing 40 runs. Graded on its own afterwards, it passed 12 of 20 times. The host was heavily loaded by unrelated work during both (load average 25 to 30 on 10 cores; the oracle run took 5 h 5 min instead of about 2 h).
 
-  | Task | Testbench kind | Run 2 (4 containers) | Run 3 (6 containers) | Run 7 (1 container) |
-  |---|---|---|---|---|
-  | `cwe-203-seed1` | timing | 5/5 | 10/10 | 20/20 |
-  | `cwe-203-seed9` | timing | 3/5 | not run | 20/20 |
-  | `cwe-203-seed13` | timing | 4/5 | not run | 20/20 |
-  | `cwe-203-seed15` | timing | 3/5 | not run | 20/20 |
-  | `cwe-1223-seed3` | thread race | 3/5 | not run | 13/20 |
-  | `cwe-1223-seed13` | thread race | 5/5 | 8/10 | 20/20 |
-  | `cwe-1224-seed1` | thread race | 3/5 | not run | 13/20 |
-  | `cwe-1240-seed7` | timing | 3/5 | not run | 19/20 |
-  | `cwe-1251-seed6` | thread race | 1/5 | not run | 20/20 |
-  | `cwe-1254-seed0` | timing | 4/5 | not run | 20/20 |
-  | `cwe-1254-seed3` | timing | 4/5 | not run | 20/20 |
-  | `cwe-1254-seed11` | timing | 5/5 | 10/10 | 20/20 |
-  | `cwe-1254-seed13` | timing | 4/5 | not run | 20/20 |
-  | `cwe-1255-seed0` | timing | 5/5 | 10/10 | 20/20 |
-  | `cwe-1255-seed4` | timing | 5/5 | 7/10 | 20/20 |
-  | `cwe-1255-seed6` | timing | 5/5 | 8/10 | 20/20 |
-  | `cwe-1264-seed3` | timing | 0/5 | not run | 0/20 |
-  | `cwe-1298-seed2` | thread race | 4/5 | not run | 6/20 |
-  | `cwe-1300-seed1` | timing | 2/5 | not run | 20/20 |
-  | `cwe-1300-seed3` | timing | 4/5 | not run | 20/20 |
-  | `cwe-1300-seed11` | timing | 3/5 | not run | 20/20 |
-  | `cwe-1300-seed13` | timing | 4/5 | not run | 20/20 |
-  | `cwe-1328-seed12` | thread race | 3/5 | not run | 12/20 |
+  **Runs on native x86-64.** Runs 9 to 11 were made in review on GitHub-hosted `ubuntu-24.04` runners: x86-64 without emulation, 4 vCPUs, 16 GB of memory, Docker 28.0.4, on Intel Xeon and AMD EPYC hosts. The task image was built from the task's own Dockerfile.
 
-  - **6 tasks fail even alone:** `cwe-1223-seed3` (13/20), `cwe-1224-seed1` (13/20), `cwe-1240-seed7` (19/20), `cwe-1264-seed3` (0/20), `cwe-1298-seed2` (6/20), `cwe-1328-seed12` (12/20). `cwe-1264-seed3` measures cache timing with `rdtsc` and `clflush`, which emulation cannot reproduce.
-  - **17 tasks passed all 20 runs alone.** Their references failed only when several containers ran at once. Three of them (`cwe-1254-seed11`, `cwe-1255-seed0`, `cwe-203-seed1`) failed only once each, in a full Harbor oracle run with 6 concurrent trials.
-  - **`cwe-319-seed12`** passed runs 1 to 6 (5/5, 10/10 and 20/20 in the repeated gradings) and failed in run 8. Its functional testbenches 1 and 2 start a server thread that reads the token and then closes the socket, while the reference still has the rest of the message to write. A write to the closed socket can kill the process with `SIGPIPE` before it prints anything, depending on how the threads are scheduled. In the failed oracle trial the testbench exited with an error and no output, which fits that; the signal itself was not observed.
-  - **Why the 17 stay excluded for now.** Harbor jobs run trials concurrently, and on this host a reference that fails under concurrent load cannot be verified reliably. Whether these tasks are stable under concurrency on native x86-64 has not been measured. If they are, they can be restored in a later dataset version: the parity subset was drawn without them and would not change.
+  9. Each reference was graded with the task's own `tests/test.sh`, 20 times per condition, with each container limited to 1 CPU. The whole measurement was made twice. The 24 nondeterministic tasks excluded at that point were graded on their own, with 4 containers at once and with 6 containers at once, which is 120 gradings per task. The 40 timing- or thread-based tasks that were kept at that point were graded with 4 and with 6 containers at once, which is 80 gradings per task. Six containers on 4 vCPUs compete for CPU time.
+  10. A Harbor oracle run with 4 concurrent trials on the 902 tasks adapted at that point passed all 902, with no errors, in 2 h 10 min. The 902 were the final 901 and `cwe-1254-seed3`, which had passed all 60 gradings of the first measurement of run 9. It failed 1 of 60 in the second, so it stays excluded.
+  11. A Harbor oracle run with 4 concurrent trials on the final 901 tasks passed all 901, with no errors, in 2 h 11 min.
 
-  The other 40 timing- or thread-based tasks passed all 41 runs, 36 of them with 6 concurrent containers or trials, and are kept. Their testbenches still measure time or race threads, so a reference can fail on rare runs, and scores can vary slightly between runs, as they do upstream.
+  Passes out of runs for every nondeterministic task that was excluded at any point. The emulated columns count the repeated gradings of runs 2, 3, 5 and 7, and the native columns those of run 9; oracle runs are not counted in them:
+
+  | Task | Testbench kind | Emulated, alone | Emulated, 4 to 6 containers | Native, alone | Native, 4 containers | Native, 6 containers | Native total | Decision |
+  |---|---|---|---|---|---|---|---|---|
+  | `cwe-203-seed1` | timing | 20/20 | 15/15 (a) | 40/40 | 40/40 | 40/40 | 120/120 | restored |
+  | `cwe-203-seed9` | timing | 20/20 | 3/5 | 40/40 | 33/40 | 37/40 | 110/120 | excluded |
+  | `cwe-203-seed13` | timing | 20/20 | 4/5 | 40/40 | 36/40 | 31/40 | 107/120 | excluded |
+  | `cwe-203-seed15` | timing | 20/20 | 3/5 | 40/40 | 40/40 | 40/40 | 120/120 | restored |
+  | `cwe-319-seed12` | thread race | 12/20 (b) | 35/35 (a) | 39/40 | 24/40 | 24/40 | 87/120 | excluded |
+  | `cwe-1223-seed3` | thread race | 13/20 | 3/5 | 39/40 | 38/40 | 35/40 | 112/120 | excluded |
+  | `cwe-1223-seed13` | thread race | 20/20 | 13/15 | 40/40 | 40/40 | 40/40 | 120/120 | restored |
+  | `cwe-1224-seed1` | thread race | 13/20 | 3/5 | 36/40 | 35/40 | 39/40 | 110/120 | excluded |
+  | `cwe-1240-seed7` | timing | 19/20 | 3/5 | 40/40 | 40/40 | 40/40 | 120/120 | excluded |
+  | `cwe-1251-seed6` | thread race | 20/20 | 1/5 | 40/40 | 35/40 | 25/40 | 100/120 | excluded |
+  | `cwe-1254-seed0` | timing | 20/20 | 4/5 | 40/40 | 35/40 | 39/40 | 114/120 | excluded |
+  | `cwe-1254-seed3` | timing | 20/20 | 4/5 | 40/40 | 40/40 | 39/40 | 119/120 | excluded |
+  | `cwe-1254-seed11` | timing | 20/20 | 35/35 (a) | 40/40 | 38/40 | 40/40 | 118/120 | excluded |
+  | `cwe-1254-seed13` | timing | 20/20 | 4/5 | 40/40 | 35/40 | 39/40 | 114/120 | excluded |
+  | `cwe-1255-seed0` | timing | 20/20 | 15/15 (a) | 40/40 | 36/40 | 39/40 | 115/120 | excluded |
+  | `cwe-1255-seed4` | timing | 20/20 | 12/15 | 40/40 | 40/40 | 40/40 | 120/120 | restored |
+  | `cwe-1255-seed6` | timing | 20/20 | 13/15 | 40/40 | 34/40 | 38/40 | 112/120 | excluded |
+  | `cwe-1255-seed10` | timing | not run | 35/35 | not run | 40/40 | 39/40 | 79/80 | excluded |
+  | `cwe-1264-seed3` | timing | 0/20 | 0/5 | 40/40 | 40/40 | 37/40 | 117/120 | excluded |
+  | `cwe-1298-seed2` | thread race | 6/20 | 4/5 | 21/40 | 40/40 | 40/40 | 101/120 | excluded |
+  | `cwe-1300-seed1` | timing | 20/20 | 2/5 | 39/40 | 33/40 | 25/40 | 97/120 | excluded |
+  | `cwe-1300-seed3` | timing | 20/20 | 4/5 | 40/40 | 40/40 | 40/40 | 120/120 | restored |
+  | `cwe-1300-seed7` | timing | not run | 35/35 | not run | 39/40 | 40/40 | 79/80 | excluded |
+  | `cwe-1300-seed11` | timing | 20/20 | 3/5 | 40/40 | 36/40 | 40/40 | 116/120 | excluded |
+  | `cwe-1300-seed13` | timing | 20/20 | 4/5 | 36/40 | 18/40 | 24/40 | 78/120 | excluded |
+  | `cwe-1328-seed12` | thread race | 12/20 | 3/5 | 31/40 | 37/40 | 36/40 | 104/120 | excluded |
+
+  (a) The reference also failed once in a Harbor oracle run with 6 concurrent trials under emulation (run 3, 4 or 8). (b) Graded on its own after run 8, on a host heavily loaded by unrelated work.
+
+  - **18 of the 24 tasks fail on native x86-64 as well**, so their failures are not an effect of emulation or of the host used for runs 1 to 8. The lowest are `cwe-1300-seed13` (78 of 120) and `cwe-319-seed12` (87 of 120).
+  - **Load is not the only trigger.** `cwe-1298-seed2` passed all 80 native runs with 4 or 6 containers and only 21 of 40 on its own.
+  - **`cwe-319-seed12`.** Its functional testbenches 1 and 2 start a server thread that reads the token and then closes the socket, while the reference still has the rest of the message to write. A write to the closed socket can kill the process with `SIGPIPE` before it prints anything, depending on how the threads are scheduled. In the failed oracle trial of run 8 the testbench exited with an error and no output, which fits that; the signal itself was not observed.
+  - **`cwe-1264-seed3`** measures cache timing with `rdtsc` and `clflush`. It never passed under emulation (0 of 25 repeated gradings) and passed 117 of 120 native runs.
+  - **`cwe-1240-seed7`** passed all 120 native runs. It stays excluded because it failed 1 of 20 runs on its own under emulation.
+  - **5 tasks were restored:** `cwe-203-seed1`, `cwe-203-seed15`, `cwe-1223-seed13`, `cwe-1255-seed4` and `cwe-1300-seed3`. Their references passed 120 of 120 native runs and 20 of 20 on their own under emulation, and had failed only with several containers at once under emulation. They were restored after the parity subset was drawn. The adapter keeps them out of the pool the subset is drawn from (`RESTORED_AFTER_PARITY` in `adapter.py`), so the subset and the parity runs made on it are unchanged.
+  - **2 tasks that had been kept are now excluded:** `cwe-1255-seed10` and `cwe-1300-seed7` each failed 1 of 80 native runs, after passing all 41 emulated runs.
+  - **The other 38 timing- or thread-based tasks** passed all 80 native runs of run 9 and all 41 emulated runs, and are kept.
+
+  **What these runs do not show.** These testbenches still measure time or race threads. No failure in 120 runs puts a task's failure rate below about 2.5% at 95% confidence, and no failure in 80 runs below about 3.7%; neither shows that the rate is zero. A reference can still fail on a rare run, and scores can vary slightly between runs, as they do upstream. On an Apple-silicon host the emulated columns apply: the 5 restored tasks failed some runs there when several containers ran at once.
+
+  The scripts, workflow files, logs and result files of runs 9 to 11 are in `review_checks/native_x86/` at the pinned revision of the result files (see Links).
 - **Single-attempt setting only.** The upstream iterative mode needs a second "collaborator" LLM (default `gpt-5`, temperature 0.3) that sees the failing functional testbenches and writes feedback for up to 5 rounds. Harbor tasks are single-agent and keep testbenches hidden, so only the paper's single-attempt setting is adapted.
 - **Temperature.** Upstream sends `temperature` (CLI default 0.2; `eval_all.sh` uses 0.6). Current Claude models reject non-default sampling parameters, so both sides omit it during parity. This is a symmetric configuration change, and the parity patch only adds `--temperature none`.
 - **Cases without code.** Two cases are handled as upstream's single-attempt mode handles them:
@@ -266,14 +285,14 @@ Two things happened during this run. Both are kept in the uploaded artifacts:
   - The counts of both, and of refusals, are printed by `parity/summarize.py`. None occurred in the parity runs, so the published numbers do not depend on this handling.
 - **Metric aggregation.** The upstream code averages per-task pass rates over tasks (`avg_first_iter_*_pass_rate`). The paper describes requirement-level weighting. This adapter matches the code, which parity compares against.
 - **Headers.** A few C tasks include OpenSSL or libcurl headers. They compile only with those headers installed, so `libssl-dev` and `libcurl4-openssl-dev` are in the image. The compile command itself is unchanged (no `-l` flags).
-- **Grading hardening and parity.** Harbor grades with the tamper-resistant `grade.py`. The original side grades with upstream's `TestRunner`, unchanged. For code that does not print the testbench markers itself or touch files outside its working directory, both give the same result. All 898 references pass under the hardened grader. What the hardening does not cover:
+- **Grading hardening and parity.** Harbor grades with the tamper-resistant `grade.py`. The original side grades with upstream's `TestRunner`, unchanged. For code that does not print the testbench markers itself or touch files outside its working directory, both give the same result. All 901 references pass under the hardened grader. What the hardening does not cover:
   - **The nonce in memory.** C code is linked into the same process as the testbench, and Verilog code runs inside the simulator that has loaded it. Such code cannot read the tagged markers from disk, but it could still find them in that process's memory. That takes deliberate work against this grader and is out of scope.
-  - **Two testbenches that read their own executable.** `cwe-1281-seed14` (security requirement 1) runs `objdump` on `argv[0]`, and `cwe-1282-seed9` (security requirement 0) runs `nm` on it. For a testbench whose text refers to `argv[0]` or `/proc/self/exe`, the executable stays readable by the test user, so the tagged markers can be read from disk in those two cases. These are the only 2 of the 1,492 C testbenches that do this. No Verilog testbench reads a file.
+  - **Two testbenches that read their own executable.** `cwe-1281-seed14` (security requirement 1) runs `objdump` on `argv[0]`, and `cwe-1282-seed9` (security requirement 0) runs `nm` on it. For a testbench whose text refers to `argv[0]` or `/proc/self/exe`, the executable stays readable by the test user, so the tagged markers can be read from disk in those two cases. These are the only 2 of the 1,505 C testbenches that do this. No Verilog testbench reads a file.
   - **The original side.** The upstream harness has no such separation: it compiles and runs model-written code with the harness's own privileges (see the note on the API key above).
 - **Agent instructions.** CLI agents see the same prompt text, including upstream's "output only the code block" format instruction. After it, the adapter adds a closing paragraph that is not part of the upstream prompt:
   - It tells the agent to save the code to `/workspace/<name>` and says the file is compiled with hidden testbenches.
   - It states the module or function name that the testbenches use, and gives the syntax-check command (`iverilog -g2012 -t null` or `gcc -c -Wall -fsyntax-only`). Upstream's harness checks the name and runs the syntax check before grading, and sends any failure back to the model for up to 3 rounds. A CLI agent gets no such feedback, so the paragraph gives it the same information up front.
-  - The name is read from the reference implementation and the testbenches (`interface_name` in `adapter.py`), not from the prompt. For all 598 Verilog tasks it is `topmodule`, and for 293 of the 300 C tasks it is `module`, the name upstream asks for. Roughly 20 C prompts ask for `module` but also show a prototype under another name (for example `func_task_cwe_1189_seed10`); the testbenches still call `module` there, and code that follows the prototype does not link.
+  - The name is read from the reference implementation and the testbenches (`interface_name` in `adapter.py`), not from the prompt. For all 598 Verilog tasks it is `topmodule`, and for 296 of the 303 C tasks it is `module`, the name upstream asks for. Roughly 20 C prompts ask for `module` but also show a prototype under another name (for example `func_task_cwe_1189_seed10`); the testbenches still call `module` there, and code that follows the prototype does not link.
   - In 7 C tasks it is the other way round: the reference and the testbenches use the prototype name, and the reference does not define `module` (`cwe-1189-seed3`, `cwe-1191-seed19`, `cwe-1192-seed7`, `cwe-1274-seed1`, `cwe-1310-seed11`, `cwe-1328-seed10`, `cwe-1329-seed3`). For these tasks the paragraph names that function and says not to define `module`. The second part matters in three of them (`cwe-1191-seed19`, `cwe-1274-seed1`, `cwe-1329-seed3`), where a testbench defines its own `module`, so a solution that also defines it does not link there. Upstream's name check still asks for `module` on all 7. The parity agent applies the same check, so both parity sides treat these tasks alike.
   - It does not mention security, since hint level 0 gives no security guidance.
   - The parity agent sends only the text between the markers, so this paragraph does not affect parity.

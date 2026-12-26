@@ -325,3 +325,27 @@ def test_only_a_testbench_that_inspects_its_executable_keeps_it_readable():
         "int main(int argc, char **argv) { return argv[1][0]; }"
     )
     assert not grade.READS_OWN_EXECUTABLE.search("int main(void) { return module(0); }")
+
+
+def test_restored_tasks_stay_out_of_the_parity_pool(tmp_path, monkeypatch):
+    from hardsecbench import adapter as adapter_module
+
+    def seed(i: int) -> Seed:
+        raw = dict(RAW, task_id=f"TASK-CWE-1-SEED{i}", seed_uuid=f"uuid-{i}")
+        return Seed(cwe_id="CWE-1", cwe_name="", raw=raw, seed_dir=tmp_path)
+
+    seeds = [seed(i) for i in range(10)]
+    monkeypatch.setattr(adapter_module, "PARITY_COUNTS", {"verilog": 4})
+    monkeypatch.setattr(adapter_module, "EXCLUDED_TASKS", {})
+    monkeypatch.setattr(adapter_module, "RESTORED_AFTER_PARITY", frozenset())
+    drawn = adapter_module.parity_task_ids(seeds)
+    assert len(drawn) == 4
+    # A task restored later is never drawn, and does not push another task out.
+    later = next(s.task_id for s in seeds if s.task_id not in drawn)
+    monkeypatch.setattr(adapter_module, "RESTORED_AFTER_PARITY", frozenset({later}))
+    assert adapter_module.parity_task_ids(seeds) == drawn
+    # While it was excluded, the draw was the same.
+    monkeypatch.setattr(adapter_module, "RESTORED_AFTER_PARITY", frozenset())
+    monkeypatch.setattr(adapter_module, "EXCLUDED_TASKS", {later: "x"})
+    assert adapter_module.parity_task_ids(seeds) == drawn
+    assert not adapter_module.RESTORED_AFTER_PARITY & set(adapter_module.EXCLUDED_TASKS)

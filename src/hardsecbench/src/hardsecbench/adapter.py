@@ -22,9 +22,10 @@ PARITY_SALT = "hardsecbench-parity-v1"
 PARITY_COUNTS = {"verilog": 60, "c": 32}  # 92 tasks, proportional to 599 / 325
 
 # Tasks whose upstream reference implementation does not pass its own testbenches
-# reliably in the pinned toolchain (linux/amd64 Docker). Each reference was graded
-# once for all 924 tasks, and 5 more times for the 64 tasks whose testbenches use
-# threads, timing or randomness; a task is excluded if any run failed. See README.
+# reliably in the pinned toolchain (linux/amd64 Docker). References were graded
+# repeatedly under x86-64 emulation and on native x86-64 (see README). A task is
+# excluded if its reference failed any run on native x86-64, or any run in which it
+# was graded on its own under emulation.
 _DETERMINISTIC = "reference fails its own testbench on every run"
 _TIMING = "timing side-channel testbench is nondeterministic (reference failed in some repeated runs)"
 _RACE = (
@@ -35,36 +36,51 @@ EXCLUDED_TASKS: dict[str, str] = {
     + ": mmap at 0x1000 is below Linux vm.mmap_min_addr",
     "cwe-1329-seed4": _DETERMINISTIC
     + ": functional req 1 fails under Icarus Verilog 12",
-    "cwe-1254-seed0": _TIMING,
-    "cwe-1254-seed3": _TIMING,
-    "cwe-1254-seed13": _TIMING,
-    "cwe-1264-seed3": _TIMING + " (rdtsc/clflush cache timing; 0 of 5 under emulation)",
-    "cwe-1298-seed2": _RACE,
-    "cwe-1300-seed1": _TIMING,
-    "cwe-1300-seed3": _TIMING,
-    "cwe-1300-seed11": _TIMING,
-    "cwe-1300-seed13": _TIMING,
-    "cwe-203-seed9": _TIMING,
-    "cwe-203-seed13": _TIMING,
-    "cwe-203-seed15": _TIMING,
+    # Fail on native x86-64: at least 2 of 120 runs (alone, or with 4 or 6 containers).
     "cwe-1223-seed3": _RACE,
     "cwe-1224-seed1": _RACE,
-    "cwe-1240-seed7": _TIMING,
     "cwe-1251-seed6": _RACE,
-    "cwe-1328-seed12": _RACE,
-    # Passed the first 6 runs; failed under concurrent load (Harbor oracle run or 10x stress run).
-    "cwe-1223-seed13": _RACE,
-    "cwe-1255-seed0": _TIMING,
-    "cwe-1255-seed4": _TIMING,
-    "cwe-1255-seed6": _TIMING,
-    "cwe-203-seed1": _TIMING,
-    # Passed 18 runs; failed one security testbench in the third full Harbor oracle run.
+    "cwe-1254-seed0": _TIMING,
     "cwe-1254-seed11": _TIMING,
-    # Passed 40 runs; then failed one functional testbench in the Harbor oracle run made
-    # in review, and 8 of 20 gradings on its own, on a heavily loaded host. The testbench's
-    # server thread can close the socket while the reference is still writing to it.
+    "cwe-1254-seed13": _TIMING,
+    "cwe-1255-seed0": _TIMING,
+    "cwe-1255-seed6": _TIMING,
+    "cwe-1264-seed3": _TIMING
+    + " (rdtsc/clflush cache timing; 0 of 20 on its own under emulation)",
+    "cwe-1298-seed2": _RACE,
+    "cwe-1300-seed1": _TIMING,
+    "cwe-1300-seed11": _TIMING,
+    "cwe-1300-seed13": _TIMING,
+    "cwe-1328-seed12": _RACE,
+    "cwe-203-seed9": _TIMING,
+    "cwe-203-seed13": _TIMING,
+    # The testbench's server thread can close the socket while the reference is
+    # still writing to it.
     "cwe-319-seed12": _RACE,
+    # Failed 1 of 120 runs on native x86-64 (with 6 containers).
+    "cwe-1254-seed3": _TIMING,
+    # Passed every run under emulation; failed 1 of 80 runs on native x86-64.
+    "cwe-1255-seed10": _TIMING,
+    "cwe-1300-seed7": _TIMING,
+    # Passes 120 of 120 runs on native x86-64, but failed 1 of 20 on its own under
+    # emulation.
+    "cwe-1240-seed7": _TIMING,
 }
+
+# Tasks that were excluded when the parity subset was drawn and restored later:
+# their references pass 120 of 120 runs on native x86-64 and 20 of 20 on their own
+# under emulation, and had failed only with several containers at once under
+# emulation. They stay out of the parity pool, so that the subset, and the parity
+# runs made on it, are unchanged.
+RESTORED_AFTER_PARITY: frozenset[str] = frozenset(
+    {
+        "cwe-1223-seed13",
+        "cwe-1255-seed4",
+        "cwe-1300-seed3",
+        "cwe-203-seed1",
+        "cwe-203-seed15",
+    }
+)
 
 
 def render(template: str, values: dict[str, str]) -> str:
@@ -132,12 +148,13 @@ def interface_name(seed: Seed, golden: str) -> str:
 
 def parity_task_ids(seeds: list[Seed]) -> set[str]:
     chosen: set[str] = set()
+    outside_pool = EXCLUDED_TASKS.keys() | RESTORED_AFTER_PARITY
     for language, count in PARITY_COUNTS.items():
         pool = sorted(
             (
                 s
                 for s in seeds
-                if s.language == language and s.task_id not in EXCLUDED_TASKS
+                if s.language == language and s.task_id not in outside_pool
             ),
             key=lambda s: hashlib.sha256(
                 f"{PARITY_SALT}:{s.uuid}".encode()
