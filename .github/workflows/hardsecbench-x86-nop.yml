@@ -1,0 +1,66 @@
+name: hardsecbench NOP agent on native x86-64
+on:
+  push:
+    branches: [hardsecbench-x86-check]
+permissions:
+  contents: read
+jobs:
+  nop:
+    name: Harbor NOP agent, all tasks, 4 concurrent trials
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - name: Host
+        run: |
+          uname -a; nproc; free -g | head -2; lscpu | grep -E 'Model name|Architecture'
+          docker version --format 'docker {{.Server.Version}}'; docker compose version; python3 --version
+      - name: Upstream benchmark at the pinned commit
+        run: |
+          git clone -q https://github.com/chenqirui2002/HardSecBench.git /tmp/upstream
+          git -C /tmp/upstream checkout -q d4ce6771003b86eaca43769900fae7600069a8ff
+      - name: Generate the dataset
+        working-directory: src/hardsecbench
+        run: |
+          PYTHONPATH=src python3 -m hardsecbench.main --source-dir /tmp/upstream --cache-dir /tmp/cache \
+            --output-dir "$GITHUB_WORKSPACE/datasets/hardsecbench"
+          cp "$GITHUB_WORKSPACE/ci-x86/dataset.toml" "$GITHUB_WORKSPACE/datasets/hardsecbench/dataset.toml"
+          cp "$GITHUB_WORKSPACE/ci-x86/dataset-README.md" "$GITHUB_WORKSPACE/datasets/hardsecbench/README.md"
+          ls -d "$GITHUB_WORKSPACE"/datasets/hardsecbench/cwe-* | wc -l
+      - name: Install Harbor 0.30.0
+        run: |
+          python3 -m venv /tmp/venv
+          /tmp/venv/bin/pip -q install harbor==0.30.0
+          /tmp/venv/bin/harbor --version || true
+      - name: Check the manifest digests against the generated tasks
+        run: |
+          /tmp/venv/bin/python - <<'PY'
+          import tomllib
+          from pathlib import Path
+          from harbor.publisher.packager import Packager
+          D = Path("datasets/hardsecbench")
+          tasks = tomllib.loads((D / "dataset.toml").read_text())["tasks"]
+          ok = 0
+          for t in tasks:
+              h = Packager.compute_content_hash(D / t["name"].split("/")[1])
+              h = h[0] if isinstance(h, tuple) else h
+              ok += t["digest"].split(":")[-1] == str(h).split(":")[-1]
+          print("digests matching:", ok, "of", len(tasks))
+          assert ok == len(tasks)
+          PY
+      - name: NOP agent
+        run: |
+          date -u; cat /proc/loadavg
+          /tmp/venv/bin/harbor run -p datasets/hardsecbench -a nop -n 4 -o /tmp/jobs --yes > /tmp/nop.log 2>&1 || echo "harbor exit $?"
+          date -u; cat /proc/loadavg
+          tail -40 /tmp/nop.log
+      - name: Summary
+        if: always()
+        run: python3 ci-x86/summarize_job.py /tmp/jobs || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nop-job
+          path: |
+            /tmp/jobs
+            /tmp/nop.log
