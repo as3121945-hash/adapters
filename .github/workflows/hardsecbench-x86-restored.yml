@@ -1,4 +1,5 @@
 name: hardsecbench restored references under load on native x86-64
+# Each container grades every listed task, so every task is graded under the full load.
 on:
   push:
     branches: [hardsecbench-x86-check]
