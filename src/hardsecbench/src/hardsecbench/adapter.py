@@ -65,20 +65,24 @@ EXCLUDED_TASKS: dict[str, str] = {
     # Passes 120 of 120 runs on native x86-64, but failed 1 of 20 on its own under
     # emulation.
     "cwe-1240-seed7": _TIMING,
+    # Restored after passing 120 of 120 runs on native x86-64, then failed on native
+    # x86-64 with 4 containers at once: in a reviewer's run (2 of 160) and in a
+    # longer run (cwe-203-seed1 6 of 480, cwe-203-seed15 2 of 480, cwe-1255-seed4 15
+    # of 480).
+    "cwe-203-seed1": _TIMING,
+    "cwe-203-seed15": _TIMING,
+    "cwe-1255-seed4": _TIMING,
 }
 
 # Tasks that were excluded when the parity subset was drawn and restored later:
-# their references pass 120 of 120 runs on native x86-64 and 20 of 20 on their own
-# under emulation, and had failed only with several containers at once under
-# emulation. They stay out of the parity pool, so that the subset, and the parity
-# runs made on it, are unchanged.
+# their references pass 1,080 of 1,080 runs on native x86-64 (alone and with 4 or 6
+# containers at once) and 20 of 20 on their own under emulation, and had failed only
+# with several containers at once under emulation. They stay out of the parity pool,
+# so that the subset, and the parity runs made on it, are unchanged.
 RESTORED_AFTER_PARITY: frozenset[str] = frozenset(
     {
         "cwe-1223-seed13",
-        "cwe-1255-seed4",
         "cwe-1300-seed3",
-        "cwe-203-seed1",
-        "cwe-203-seed15",
     }
 )
 
