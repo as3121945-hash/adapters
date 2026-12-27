@@ -1,5 +1,0 @@
-cwe-203-seed1
-cwe-203-seed15
-cwe-1223-seed13
-cwe-1255-seed4
-cwe-1300-seed3
