@@ -349,3 +349,85 @@ def test_restored_tasks_stay_out_of_the_parity_pool(tmp_path, monkeypatch):
     monkeypatch.setattr(adapter_module, "EXCLUDED_TASKS", {later: "x"})
     assert adapter_module.parity_task_ids(seeds) == drawn
     assert not adapter_module.RESTORED_AFTER_PARITY & set(adapter_module.EXCLUDED_TASKS)
+
+
+# Shortened output of readelf -S -W, nm -P and objdump -d for gcc 14 objects.
+SECTIONS = """\
+  [Nr] Name              Type            Address          Off    Size   ES Flg Lk Inf Al
+  [ 0]                   NULL            0000000000000000 000000 000000 00      0   0  0
+  [ 1] .text             PROGBITS        0000000000000000 000040 000077 00  AX  0   0  1
+  [ 2] .rela.text        RELA            0000000000000000 000460 0000c0 18   I 10   1  8
+"""
+CTOR = (
+    "  [ 6] .init_array       INIT_ARRAY      0000000000000000 0001b0 000008 08  WA\n"
+)
+CODE = "0000000000000000 <module>:\n   0:\tpush   %rbp\n  26:\tret\n"
+LIBC = {
+    "printf",
+    "puts",
+    "write",
+    "memcpy",
+    "__memcpy_chk",
+    "__isoc23_strtol",
+    "fork",
+    "pipe",
+    "dup2",
+    "mprotect",
+    "sigaction",
+    "stdout",
+    "fopencookie",
+    "pread",
+    "_exit",
+    "exit",
+    "__libc_fork",
+    "strlen",
+}
+DEFINES = "defines C library names: "
+USES = "uses C library names outside the plain list: "
+
+
+@pytest.mark.parametrize(
+    ("symbols", "expected"),
+    [
+        # Plain library use, also through fortified and renamed variants.
+        ("module T 0 77\nmemcpy U\nstrlen U\n__memcpy_chk U\n__isoc23_strtol U\n", []),
+        # cwe-1281-seed6 asks for mprotect; its reference also calls sigaction.
+        ("module T 0 b\nmprotect U\nsigaction U\n", []),
+        # Names outside the C library, such as a testbench's helper.
+        ("module T 0 b\nverify_signature U\n_GLOBAL_OFFSET_TABLE_ U\n", []),
+        # A static helper that shares a library name is not seen by the testbench.
+        ("module T 0 b\nprintf t 7e ee\n", []),
+        # Its own printf and puts.
+        ("module T 0 b\nprintf T 7e ee\nputs W 16c 70\n", [DEFINES + "printf, puts"]),
+        # Forking and filtering, a new stdout, reading the output back, leaving early.
+        ("module T 0 b\nfork U\npipe U\ndup2 w\n", [USES + "dup2, fork, pipe"]),
+        ("module T 0 b\nfopencookie U\nstdout U\n", [USES + "fopencookie, stdout"]),
+        ("module T 0 b\npread U\n_exit U\n", [USES + "_exit, pread"]),
+        ("module T 0 b\n__libc_fork U\n", [USES + "__libc_fork"]),
+        # Names that only assembly can create do not break the parser.
+        ("module T 0 b\na\nc d e D 1\n", ["unusual symbol names: 'a', 'c d e D 1'"]),
+        # Finding the testbench in the linked program.
+        ("module T 0 b\nmain U\n_end U\n", ["uses linker symbols: _end, main"]),
+        # The resolver of an indirect function runs while the program loads.
+        (
+            "module i 10 b\nresolve t b 5\n",
+            ["indirect functions, resolved while the program loads: module"],
+        ),
+    ],
+)
+def test_submission_check_symbols(symbols, expected):
+    assert grade.submission_flags(SECTIONS, symbols, CODE, LIBC) == expected
+
+
+def test_submission_check_sections_and_instructions():
+    module = "module T 0 b\n"
+    assert grade.submission_flags(SECTIONS + CTOR, module, CODE, LIBC) == [
+        "startup or exit code in sections: .init_array"
+    ]
+    raw = CODE.replace("  26:\tret", "  1a:\tsyscall\n  26:\tret")
+    assert grade.submission_flags(SECTIONS, module, raw, LIBC) == [
+        "contains a raw system call instruction"
+    ]
+    # A function whose name starts with "syscall" is not an instruction.
+    named = CODE + "0000000000000030 <syscall_like>:\n  30:\tret\n"
+    assert grade.submission_flags(SECTIONS, module, named, LIBC) == []
