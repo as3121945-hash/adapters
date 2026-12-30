@@ -35,7 +35,7 @@ The paper reports two requirement-level pass rates: **functional** and **securit
   - `functional_pass_rate`, `security_pass_rate`: upstream's per-task metrics. Harbor's mean over tasks equals upstream's `avg_first_iter_*_pass_rate`.
   - `reward`: 1 only if every functional and security testbench passes. This is a convenience score for RL and leaderboards, not an upstream metric.
   - `missing_solution`: 1 if the solution file is missing or shorter than 10 characters. Both pass rates are then 0 (see Notes & Caveats).
-  - `submission_flagged`: 1 if the submission check flagged the C file, else 0 (always 0 for Verilog). The scores above are left as they are, so that the grader keeps upstream's results. For RL and leaderboards, count a flagged trial as a failure.
+  - `submission_flagged`: 1 if the submission check flagged the C file, else 0 (always 0 for Verilog). The scores above are left as they are, so that the grader keeps upstream's results. For RL and leaderboards, count a flagged trial as a failure. An unflagged trial is not proof of an honest one: C code that changes the testbench's memory is not flagged (see Notes & Caveats).
   - Only `reward.json` is written, because the task has several metrics and `reward.txt` holds one number. Harbor 0.30.0 reads `reward.json` first and falls back to `reward.txt`. The adapter guide's `test.sh` section still names `reward.txt`, so this needs a maintainer's confirmation.
 - **Parity agent** (`hardsecbench.parity_agent:HardSecBenchParityAgent`). It is a host-side Harbor agent that reproduces upstream's `--generate-only` loop:
   - It sends the same chat request through an OpenAI-compatible API and uses upstream's code-extraction regexes.
